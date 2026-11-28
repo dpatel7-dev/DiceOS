@@ -34,7 +34,7 @@
   Hero.draw = function (now, force) {
     if (!Hero.world || (Hero.paused && !force)) return;
     const still = D.reduced();
-    if (!force && (still || now - Hero.last < 1000 / Math.min(D.state.looks === 'traced' ? 30 : 20, D.state.fps || 60) - 2)) return;
+    if (!force && (still || now - Hero.last < 1000 / (D.busy && D.busy() ? 6 : Math.min(D.state.looks === 'traced' ? 30 : 20, D.state.fps || 60)) - 2)) return;
     Hero.last = now;
     Hero.world.draw(hg, now / 1000, still);
   };
@@ -645,8 +645,7 @@
 
   // ---- Search ------------------------------------------------------------------------
   const Search = D.search = {};
-  const searchEl = $('#search');
-  Search.isOpen = () => searchEl.classList.contains('open');
+  Search.isOpen = () => !!(D.find && D.find.isOpen());
   const ACTIONS = [
     { name: 'Day look', words: 'light theme white', icon: 'sun', run: () => { D.set('look', 'day'); D.applyLook(true); } },
     { name: 'Night look', words: 'dark theme black', icon: 'moon', run: () => { D.set('look', 'night'); D.applyLook(true); } },
@@ -669,49 +668,11 @@
   if (D.sys) ACTIONS.push(
     { name: 'Bluetooth', words: 'bluetooth pair controller headphones speaker', icon: 'bt', run: () => D.launch('settings', { arg: 'bt' }) },
     { name: 'Take a screenshot', words: 'screenshot screen capture picture print', icon: 'camera', run: () => D.tools.screenshot() });
-  Search.open = function () {
-    Menu.close(true); Qam.close(true);
-    Search.prev = Nav.el;
-    searchEl.innerHTML = '<div class="sbox glass">' + D.glyph('search', 3) + '<input id="sq" data-nav data-key="s:q" placeholder="Search apps and settings" autocomplete="off" spellcheck="false" aria-label="Search"></div><div class="sres" id="sres"></div>';
-    searchEl.classList.add('open');
-    const q = $('#sq');
-    q.oninput = () => Search.run(q.value);
-    q.onkeydown = (e) => { if (e.key === 'Enter') { const first = $('#sres [data-nav]'); if (first) { e.preventDefault(); e.stopPropagation(); first.click(); } } };
-    Search.run('');
-    S.play('open');
-    Nav.focus(q); q.focus();
-    Legend.update();
-  };
-  Search.close = function (quiet) {
-    if (!Search.isOpen()) return;
-    searchEl.classList.remove('open');
-    if (!quiet) S.play('close');
-    if (Search.prev && Search.prev.isConnected) Nav.focus(Search.prev, { scroll: false });
-    Legend.update();
-  };
-  Search.run = function (q) {
-    const out = $('#sres');
-    out.innerHTML = '';
-    const items = [];
-    tvApps().forEach((a) => items.push({ kind: 'App', name: a.name, words: (a.words || '') + ' ' + a.blurb, app: a }));
-    (Array.isArray(D.state.watch) ? D.state.watch : D.tv.WATCH).forEach((w) => items.push({ kind: 'Watch', name: w.name, words: 'watch stream video tv ' + D.tv.host(w.url), icon: 'tv', run: () => D.tv.open(w.url) }));
-    ACTIONS.forEach((a) => items.push(Object.assign({ kind: 'Do it' }, a)));
-    const hits = q.trim() ? items.map((it) => [L.score(q, it), it]).filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0]).map((x) => x[1]) : items.filter((it) => it.app).concat(items.filter((it) => it.kind === 'Do it').slice(0, 3));
-    if (!hits.length) { out.appendChild(h('<p class="qhint">Nothing called "' + esc(q) + '". Try a word like music, weather or night.</p>')); return; }
-    hits.slice(0, 12).forEach((it, i) => {
-      const r = h('<button class="qrow glass" data-nav data-key="s:' + i + '"><span><b>' + esc(it.name) + '</b><span class="kind">' + esc(it.kind) + (it.app ? ': ' + esc(it.app.blurb) : '') + '</span></span></button>');
-      if (it.app) { const c = D.coverEl(it.app, 'square'); c.className = 'pic art'; r.prepend(c); }
-      else if (it.who) r.prepend(face(it.who, 48));
-      else r.prepend(h('<span class="pic" style="display:grid;place-items:center;width:48px;height:48px">' + D.glyph(it.icon, 3) + '</span>'));
-      r.onclick = () => {
-        Search.close(true);
-        if (it.app) { D.suspendIfRunning(); Shell.go('page', it.app.id); }
-        else if (it.who) D.friendCard(it.who);
-        else it.run();
-      };
-      out.appendChild(r);
-    });
-  };
+  // the TV's search is the one search (js/find.js); these stay for older callers
+  Search.ACTIONS = ACTIONS;
+  Search.open = (q) => D.find.open(q || '');
+  Search.close = (quiet) => { if (D.find) D.find.close(quiet); };
+  Search.run = (q) => D.find.open(q || '');
 
   // ---- Running apps ------------------------------------------------------------------------
   const Run = { cur: null };
@@ -868,6 +829,7 @@
   D.input.handler = function (a) {
     if (D.booting) return D.skipBoot();
     if (D.asleep) return D.wake();
+    if (D.find && D.find.isOpen() && !$('#osk.open') && !$('#dialog.open') && D.find.action(a)) return;
     if (D.wall && D.wall.on && D.wall.action(a)) return;
     if (D.desk.on) return D.desk.action(a);
     if ($('#dialog.open')) {
@@ -891,7 +853,6 @@
     if (D.remote && D.remote.global(a)) return;
     switch (a) {
       case 'up': case 'down': case 'left': case 'right':
-        if (Search.isOpen() && document.activeElement && document.activeElement.id === 'sq' && a === 'up') return;
         return Nav.move(a);
       case 'a': return Nav.press();
       case 'x': if (Nav.el && Nav.el._x) { S.play('select'); Nav.el._x(); } else if (Nav.el && Nav.el.dataset.x === 'Close') { D.closeApp(); } return;

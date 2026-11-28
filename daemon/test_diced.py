@@ -930,6 +930,34 @@ class BrainTest(unittest.TestCase):
             diced.GOSSIP_RELAY = old
             relay.shutdown()
 
+    def test_axiom_subscribes_to_calendars_only(self):
+        import http.server
+
+        class Cal(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                out = (b'\xef\xbb\xbfBEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n' if self.path.endswith('.ics') else b'<html>not a calendar</html>')
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+        srv = http.server.HTTPServer(('127.0.0.1', 0), Cal)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        port = srv.server_address[1]
+        try:
+            code, r = self.j('GET', '/api/calendar?url=' + urllib.parse.quote('http://127.0.0.1:%d/school.ics' % port))
+            self.assertTrue(r['ok'], r)
+            self.assertTrue(r['text'].startswith('BEGIN:VCALENDAR'))
+            code, r = self.j('GET', '/api/calendar?url=' + urllib.parse.quote('http://127.0.0.1:%d/page' % port))
+            self.assertFalse(r['ok'])
+            self.assertIn('isn\'t a calendar', r['error'])
+            self.assertFalse(diced.fetch_calendar('file:///etc/passwd')['ok'])
+            self.assertFalse(diced.fetch_calendar('http://127.0.0.1:%d/school.ics' % port, limit=10)['ok'])
+        finally:
+            srv.shutdown()
+
     def test_deuce_reads_the_web_not_your_network(self):
         for url in ('http://127.0.0.1:11434/api/tags', 'http://192.168.1.1/', 'http://localhost/', 'http://router/', 'file:///etc/passwd', 'http://[::1]/'):
             code, r = self.j('POST', '/api/read', {'url': url})

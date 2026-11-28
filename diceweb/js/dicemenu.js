@@ -147,44 +147,35 @@
   const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'Just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(t).toLocaleDateString([], { weekday: 'short' }); };
   const apps = () => D.all().filter((a) => !a.suite || (D.onSite && a.web)).filter((a, i, arr) => arr.findIndex((x) => x.id === a.id) === i);
 
-  // what you typed: apps, then settings (with Show me how), a sum, and Deuce
+  // what you typed: the same results as Search (js/find.js), shorter, and "See all in Search" for the rest
+  let findSeq = 0;
   function find(body, q) {
-    const got = apps().map((a) => [D.L.score(q, a), a]).filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 6);
-    if (got.length) {
-      body.appendChild(h('<div class="dm-h"><b>Apps</b></div>'));
-      const list = h('<div class="dm-list"></div>');
-      got.forEach(([, a]) => list.appendChild(appBtn(a, 30, 'dm-row')));
-      body.appendChild(list);
-    }
-    const T = (D.showme && D.showme.TOPICS) || {}, low = q.toLowerCase();
-    const topics = Object.keys(T).filter((id) => {
-      if (T[id].dice && !D.sys) return false;
-      const n = T[id].name.toLowerCase();
-      return n.includes(low) || low.split(/\s+/).filter((w) => w.length > 2).some((w) => n.includes(w)) || (window.DeuceBrain && window.DeuceBrain.howto && window.DeuceBrain.howto(q) === id);
-    }).slice(0, 4);
-    if (topics.length) {
-      body.appendChild(h('<div class="dm-h"><b>Settings</b><small>Deuce lights the way</small></div>'));
-      const list = h('<div class="dm-list"></div>');
-      topics.forEach((id) => {
-        const b = h('<button class="dm-row">' + D.icon('gear', '#7c9cff', 2) + '<span></span></button>');
-        b.querySelector('span').textContent = T[id].name;
-        b.onclick = () => { DM.close(); setTimeout(() => D.showme.start(id), 120); };
-        list.appendChild(b);
+    const my = ++findSeq, r = D.find.query(q);
+    const draw = (items) => {
+      body.innerHTML = '';
+      let n = 0;
+      D.find.arrange(items, 'all').forEach((g) => {
+        if (n >= 10 || g.g === 'web') return;
+        body.appendChild(h('<div class="dm-h"><b>' + esc(g.title) + '</b>' + (g.g === 'settings' ? '<small>Deuce lights the way</small>' : '') + '</div>'));
+        const list = h('<div class="dm-list"></div>');
+        g.items.slice(0, g.g === 'apps' ? 5 : 3).forEach((it) => {
+          if (n++ >= 10) return;
+          if (it.app && g.g === 'apps') return list.appendChild(appBtn(it.app, 30, 'dm-row'));
+          const b = h('<button class="dm-row' + (g.g === 'answer' ? ' dm-sum' : g.g === 'deuce' ? ' dm-ask' : '') + '">' + (g.g === 'deuce' ? '<span class="dm-orb"></span>' : D.icon(it.icon || 'dots', it.c || g.c, 2)) + '<span></span>' + (it.act ? '<small>' + esc(it.act) + '</small>' : it.sub && g.g !== 'deuce' ? '<small></small>' : '') + '</button>');
+          b.querySelector('span:not(.dm-orb)').textContent = it.name;
+          if (!it.act && it.sub && g.g !== 'deuce') b.querySelector('small').textContent = it.sub.slice(0, 40);
+          if (g.g === 'deuce' && D.deuce && D.deuce.orbSvg) b.querySelector('.dm-orb').innerHTML = D.deuce.orbSvg(22);
+          b.onclick = () => { DM.close(); setTimeout(() => it.run(), 60); };
+          list.appendChild(b);
+        });
+        body.appendChild(list);
       });
-      body.appendChild(list);
-    }
-    const sum = window.DeuceCalc && window.DeuceCalc.looks && window.DeuceCalc.looks(q) ? (() => { try { return window.DeuceCalc.eval(q); } catch (e) { return null; } })() : null;
-    if (sum && sum.text) {
-      const b = h('<button class="dm-row dm-sum">' + D.glyph('plus', 2) + '<span></span><small>Copy</small></button>');
-      b.querySelector('span').textContent = q + ' = ' + sum.text;
-      b.onclick = () => { try { navigator.clipboard.writeText(String(sum.text)); } catch (e) { /* fine */ } D.toast({ icon: 'plus', c: '#ff9f43', title: sum.text, text: 'Copied' }); };
-      body.prepend(b);
-    }
-    const ask = h('<button class="dm-row dm-ask"><span class="dm-orb"></span><span></span></button>');
-    ask.querySelector('span:last-child').textContent = 'Ask Deuce: ' + q;
-    if (D.deuce && D.deuce.orbSvg) ask.querySelector('.dm-orb').innerHTML = D.deuce.orbSvg(22);
-    ask.onclick = () => { DM.close(); D.deuce.ask(q); };
-    body.appendChild(ask);
+      const all = h('<button class="dm-row dm-all">' + D.glyph('search', 2) + '<span>See everything in Search</span><small>Ctrl + Space</small></button>');
+      all.onclick = () => { DM.close(); D.find.open(q); };
+      body.appendChild(all);
+    };
+    draw(r.items);
+    if (r.wait) r.wait.then((files) => { if (my === findSeq && files.length && mode === 'find' && el.querySelector('input').value.trim() === q) draw(r.items.concat(files)); });
   }
 
   // ---- opening and closing --------------------------------------------------------------------------------------

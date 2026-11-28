@@ -109,7 +109,19 @@
     ['spotify', 'spotify'], ['twitch', 'twitch'], ['tubi', 'tubi'], ['pluto tv|pluto', 'pluto'], ['crunchyroll', 'crunchyroll'], ['dazn', 'dazn'], ['espn', 'espn'], ['fox one', 'foxone'],
     ['fubo|fubo tv', 'fubo'], ['sling|sling tv', 'sling'], ['directv stream|directv|direct tv', 'directv'], ['nba league pass|league pass', 'nba'], ['nfl plus', 'nfl'], ['mlb tv', 'mlb'],
   ].map(([words, id]) => ({ re: new RegExp('^(?:the )?(' + words + ')(?: app)?$'), id }));
-  const appOf = (s) => { const t = clean(s); const a = APPS.find((x) => x.re.test(t)); return a ? a.id : null; };
+  // Dice's own apps by their names, learned from the apps that are really there (deuce.js tells
+  // the brain at start-up), so "open serenetab", "open hum" and new apps all work without a list here
+  let learned = [];
+  function learnApps(list) {
+    learned = (list || []).filter((a) => a && a.id && a.name).map((a) => ({ id: a.id, names: [a.name].concat(a.also || []).map((n) => clean(n)).filter(Boolean) }));
+  }
+  const appOf = (s) => {
+    const t = clean(s), a = APPS.find((x) => x.re.test(t));
+    if (a) return a.id;
+    const bare = t.replace(/^(the|my) /, '').replace(/ (app|application|window)$/, '');
+    const l = learned.find((x) => x.names.includes(bare));
+    return l ? 'dice:' + l.id : null;
+  };
   const DEVICES = 'playstation 5|playstation 4|playstation|ps5|ps4|ps 5|ps 4|xbox|nintendo switch|nintendo|the switch|switch 2|apple tv box|fire tv|firestick|fire stick|roku|chromecast|google tv|cable box|cable|satellite|blu ray|bluray|dvd|steam deck|game console|console|display ?port|usb c|type c|' +
     '(?:[a-z0-9]+ )?(?:computer|laptop|pc|mac|macbook|desktop)';
 
@@ -118,6 +130,8 @@
     now = now || new Date();
     ctx = ctx || {};
     let t = clean(said);
+    // just "hi deuce" (or "hey deuce"): a hello, not an empty request
+    if (/^(hi|hello|hey|hiya|howdy|yo|good (morning|afternoon|evening)) (there )?deuce$/.test(t)) return { kind: 'chat', text: t, say: /morning/.test(t) ? 'morning' : 'hello' };
     // what isn't the request: "hey deuce", "please", "can you"
     t = t.replace(/^(hey |ok |okay |hi |yo )?deuce\b ?/, '').replace(/^(please |can you |could you |would you |will you |i want to |i wanna |id like to |lets |let s |go ahead and )+/, '').replace(/ please$/, '').trim();
     if (!t) return { kind: 'none' };
@@ -127,6 +141,48 @@
     if (/^(never ?mind|cancel|stop listening|forget it|nothing|no thanks)$/.test(t)) return r('cancel');
     if (/^(go )?(back|go back)$/.test(t)) return r('back');
     if (/^(go )?(home|go home|take me home|home screen|main menu)$/.test(t) || /^(close|exit|quit)( (this|it|the app|that))?$/.test(t)) return r('home');
+
+    let m;
+    // ---- a little conversation: Deuce answers these itself, with or without a brain ----
+    if (/^(hi|hello|hey|hiya|howdy|yo|sup|greetings|good (afternoon|evening))( there| again| buddy| friend)?$/.test(t)) return r('chat', { say: 'hello' });
+    if (/^(thanks|thank you|thank u|thx|ty|cheers|much appreciated|appreciate it|thanks a lot|thanks so much|thank you so much|thank you very much)( deuce)?$/.test(t)) return r('chat', { say: 'thanks' });
+    if (/^(how are you|how are you doing|how are you today|hows it going|how is it going|how have you been|hows your day|how is your day|whats up|what is up|wassup|how do you do|you ok|are you ok|how r u)$/.test(t)) return r('chat', { say: 'how' });
+    if (/^(who are you|what are you|whats your name|what is your name|who made you|who built you|who created you|are you (an ai|a robot|a person|human|real|alive|a bot|smart)|what does deuce mean|why are you called deuce|introduce yourself|tell me about yourself)$/.test(t)) return r('chat', { say: 'who' });
+    if (/^(tell me a joke|tell me another( one| joke)?|another( one| joke)|say something funny|make me laugh|do you know any jokes|know any jokes|got any jokes|a joke|joke)$/.test(t)) return r('chat', { say: 'joke' });
+    if (/^(bye|goodbye|good bye|bye bye|see you|see ya|see you later|later|thats all|that is all|thats it|im done|all done)( deuce| for now)?$/.test(t)) return r('chat', { say: 'bye' });
+    if (/^(i love you|love you|i like you|youre (great|awesome|the best|amazing|cool|smart|funny|nice|helpful)|you are (great|awesome|the best|amazing|cool|smart|funny|nice|helpful)|good job|nice job|great job|well done|good (bot|deuce)|nice|cool|awesome|great|perfect|nice one|sounds good|good)$/.test(t)) return r('chat', { say: 'nice' });
+    if (/^(youre|you are) (dumb|stupid|useless|bad|annoying|wrong|broken|not helpful)$|^(i hate you|bad (bot|deuce)|that was wrong|thats wrong|wrong|that didnt work|it didnt work|not what i (said|meant|asked))$/.test(t)) return r('chat', { say: 'sorry' });
+
+    // ---- chance: a coin, dice, a number ----
+    if (/^(flip|toss) (a |the |me a )?coin$|^(heads or tails|coin (flip|toss)|flip)$/.test(t)) return r('coin');
+    m = /^(?:roll|throw) (?:me )?(a|an|one|two|three|four|five|six|\d)? ?(?:(\d{1,3})[ -]?sided )?(?:d(\d{1,3})|dice|die|dies)$/.exec(t);
+    if (m) { const n = m[1] && !/^(a|an)$/.test(m[1]) ? number(m[1]) : 1; return r('dice', { n: Math.max(1, Math.min(10, n || 1)), sides: Math.max(2, Math.min(1000, +(m[2] || m[3] || 6))) }); }
+    m = /^(?:pick|choose|give me|say|tell me|think of) (?:me )?a (?:random )?number(?: (?:between|from) (\S+) (?:and|to) (\S+))?$|^random number(?: (?:between|from) (\S+) (?:and|to) (\S+))?$/.exec(t);
+    if (m) { const lo = number(m[1] || m[3] || '1'), hi = number(m[2] || m[4] || '10'); if (!isNaN(lo) && !isNaN(hi)) return r('number', { lo: Math.min(lo, hi), hi: Math.max(lo, hi) }); }
+
+    // ---- your calendar (Axiom) ----
+    const DAYWORD = '(today|tonight|tomorrow|this week|next week|this weekend|on the weekend|(?:on |this |next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))';
+    m = new RegExp('^(?:whats|what is|whats on|what is on|whats happening|what is happening|show me|show|read me|tell me|do i have anything|have i got anything|is there anything|any(?:thing)?|whats coming up|what is coming up)(?: on| in)? (?:my |the )?(?:calendar|schedule|agenda|plans|plan|events|appointments)(?: (?:for |on )?' + DAYWORD + ')?$').exec(t)
+      || new RegExp('^(?:what do i have|what have i got|whats on|what is on|whats happening|what is happening|am i busy|am i free|do i have plans|do i have anything)(?: (?:on |for )?' + DAYWORD + ')$').exec(t);
+    if (m) return r('agenda', { day: m[1] || 'today' });
+    if (/^(whats next|what is next|whats my next (event|class|appointment|thing)|what is my next (event|class|appointment|thing)|when is my next (event|class|appointment|meeting|test))$/.test(t)) return r('agenda', { next: true });
+    m = /^(?:add|put|schedule|make|create|book) (?:an? )?(?:event |appointment )?(.+?) (?:to|on|in|into) (?:my |the )?(?:calendar|schedule|axiom)$|^(?:add|put) (?:to|on) (?:my |the )?calendar:? (.+)$|^(?:schedule|new event|add an event|make an event|create an event)(?: for| called|:)? (.+)$/.exec(t);
+    if (m) return r('event', { said: String(said || '').replace(/^\s*(hey |ok |okay )?deuce,?\s*/i, ''), what: m[1] || m[2] || m[3] });
+
+    // ---- lists, kept as notes you can tick off ----
+    m = /^(?:add|put|stick|throw) (.+?) (?:to|on|onto) (?:my |the |our )?(shopping|grocery|groceries|to do|todo|packing|wish|christmas|birthday|reading|movie|watch)? ?list$/.exec(t);
+    if (m) return r('list', { item: m[1], list: listName(m[2]) });
+    m = /^(?:whats|what is|read me|show me|read|show|open)(?: on)? (?:my |the |our )?(shopping|grocery|groceries|to do|todo|packing|wish|christmas|birthday|reading|movie|watch)? ?list$/.exec(t);
+    if (m) return r('list', { read: true, list: listName(m[1]) });
+
+    // ---- what a word means ----
+    m = /^(?:define|what does (.+?) mean|whats the meaning of|what is the meaning of|meaning of|definition of|whats the definition of|what is the definition of|look up the word|dictionary) ?(.*)$/.exec(t);
+    if (m) { const w = (m[1] || m[2] || '').replace(/^(the word |a |an |the )/, '').trim(); if (w && w.split(' ').length <= 3) return r('define', { word: w }); }
+
+    // ---- Dice itself: the menu, and searching everything ----
+    if (/^(open |show |bring up )?(the )?(dice |start )?menu$/.test(t) && !/^menu$/.test(t)) return r('dicemenu');
+    m = /^(?:search|find|look for|look up)(?: for)? (.+?) (?:in|on) (?:dice|my computer|this computer|everything|diceweb|diceos)$|^(?:search|find in) (?:dice|everything|my computer) for (.+)$/.exec(t);
+    if (m) return r('find', { q: m[1] || m[2] });
 
     // sums and conversions, worked out here: "15% of 80", "5 miles in km" (from what was said, symbols and all)
     const raw = String(said || '').replace(/^\s*(hey |ok |okay )?deuce,?\s*/i, '');
@@ -138,7 +194,6 @@
     if ((mt = /^(?:what time is it|whats the time|what is the time|time|the time|current time|what time)(?: right now| now)? in ([a-z .]+)$/.exec(t))) { const z = zoneOf(mt[1]); if (z) return r('time', { place: z[0], tz: z[1] }); }
     if ((mt = /^(?:how (?:many|much) (?:days?|weeks?|time)|how long|days|count ?down)(?: is it| are there| left)? (?:until|till|til|to|before) (.+?)\??$/.exec(t))) { const u = untilOf(mt[1], now); if (u) return r('until', u); }
 
-    let m;
     // ---- Oops: take back the last change, or see what changed ----
     if (/^(oops|whoops|undo|undo (that|it|this|the last (thing|change)|my last change)|take (that|it) back|put (it|that) back|change (it|that) back|i didnt mean (that|to do that)|go back to how it was|make it how it was)$/.test(t)) return r('oops', { act: 'undo' });
     if (/^(what (did|have) i (just )?changed?|what (just )?changed|show (me )?(my )?(recent )?changes|(open )?oops|undo history|what can i undo)$/.test(t)) return r('oops', { act: 'list' });
@@ -574,7 +629,15 @@
     return its.every((x) => !['unknown', 'ask', 'none', 'web', 'help', 'cancel'].includes(x.kind)) ? its : null;
   }
 
-  const api = { understand, split, reminder, lookout, howto, HOWTO, untilOf, zoneOf, teamsIn, netOf, number, clock, scoreboardUrl, pickGame, broadcasts, clean, LEAGUES, TEAMS };
+  // "shopping" → "Shopping list", "to do" → "To-do list"
+  function listName(w) {
+    const k = (w || '').trim();
+    if (!k) return 'List';
+    if (/^(grocery|groceries|shopping)$/.test(k)) return 'Shopping list';
+    if (/^(to do|todo)$/.test(k)) return 'To-do list';
+    return k.charAt(0).toUpperCase() + k.slice(1) + ' list';
+  }
+  const api = { understand, split, learnApps, listName, reminder, lookout, howto, HOWTO, untilOf, zoneOf, teamsIn, netOf, number, clock, scoreboardUrl, pickGame, broadcasts, clean, LEAGUES, TEAMS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DeuceBrain = api;
 })(this);

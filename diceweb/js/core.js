@@ -41,6 +41,7 @@
   // set-up mode (diceweb/?setup=1, from the DiceOS page's Make it yours: js/setupmode.js)
   Dice.setupMode = !window.DICE_SYS && /[?&]setup=1(&|$)/.test(location.search);
   const KEY = window.DICE_SYS && window.DICE_SYS.emulated ? 'diceweb-emu' : Dice.setupMode ? 'diceweb-setup' : 'diceweb';
+  Dice.stateKey = KEY; // (Axiom keeps calendars you bring in next to it, under its own key)
   const DEFAULTS = {
     v: 2, name: 'player', avatar: 'cubby', look: 'auto', volume: 0.7, ui: true, musicVol: 0.8, motion: 'full', boot: 'full', start: 'desk',
     perf: 0, fps: 30, bright: 1, friendPops: false, deskIcons: 'home', recent: [], played: {}, last: {}, seen: {}, notifs: [], said: {},
@@ -61,16 +62,49 @@
     return out;
   }
   Dice.state = load();
-  let saveT = null;
+  // Saving (2.7): after a short pause (and at least every 2 seconds while things keep changing), when the
+  // computer has a moment to spare, so typing and dragging never wait for it. Nothing is written when
+  // nothing changed. Leaving the page (closing, reloading, switching away) saves straight away.
+  let saveT = null, saveIdle = 0, saveFirst = 0, lastSaved = '';
+  function writeNow() {
+    clearTimeout(saveT); saveT = null;
+    if (saveIdle && window.cancelIdleCallback) cancelIdleCallback(saveIdle);
+    saveIdle = 0; saveFirst = 0;
+    try { const s = Object.assign({}, Dice.state); delete s.fresh; const j = JSON.stringify(s); if (j !== lastSaved) { localStorage.setItem(KEY, j); lastSaved = j; } } catch (e) { /* full or blocked: carry on */ }
+  }
   Dice.save = function (now) {
+    if (now) return writeNow();
+    const t = performance.now();
+    if (!saveFirst) saveFirst = t;
     clearTimeout(saveT);
-    const go = () => { try { const s = Object.assign({}, Dice.state); delete s.fresh; localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* full or blocked: carry on */ } };
-    if (now) go(); else saveT = setTimeout(go, 250);
+    saveT = setTimeout(() => {
+      saveT = null;
+      if (window.requestIdleCallback) { if (!saveIdle) saveIdle = requestIdleCallback(writeNow, { timeout: 700 }); } else writeNow();
+    }, Math.max(0, Math.min(400, 2000 - (t - saveFirst))));
   };
+  Dice.flush = () => { if (saveT || saveIdle) writeNow(); };
+  addEventListener('pagehide', Dice.flush);
+  addEventListener('beforeunload', Dice.flush);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) Dice.flush(); });
+  // busy: typing or dragging just now. The moving pictures behind slow down meanwhile, so what you're doing stays smooth.
+  Dice.busyUntil = 0;
+  Dice.busy = () => performance.now() < Dice.busyUntil;
+  addEventListener('keydown', () => { Dice.busyUntil = performance.now() + 1200; }, { capture: true, passive: true });
+  addEventListener('pointermove', (e) => { if (e.buttons) Dice.busyUntil = performance.now() + 600; }, { capture: true, passive: true });
   Dice.set = function (k, v) { Dice.state[k] = v; Dice.save(); Dice.emit('state', k); };
   Dice.reset = function () { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } M.clear(); location.reload(); };
   Dice.user = () => (Dice.state.name || 'player').toLowerCase().replace(/[^a-z0-9._-]+/g, '') || 'player';
   Dice.home = () => '/home/' + Dice.user();
+  // your folder follows your name: if it's missing (a new name, a backup from another computer), the one there is moves over
+  Dice.ensureHome = function () {
+    const disk = Dice.state.disk;
+    if (!disk || L.walk(disk, Dice.home())) return;
+    let homes = L.walk(disk, '/home');
+    if (!homes) { L.makeDir(disk, '/home'); homes = L.walk(disk, '/home'); }
+    const old = homes && Object.keys(homes.kids).find((k) => homes.kids[k].type === 'dir');
+    if (old) { homes.kids[Dice.user()] = homes.kids[old]; delete homes.kids[old]; } else L.makeDir(disk, Dice.home());
+    Dice.save();
+  };
 
   // ---- Day and night ------------------------------------------------------------
   let night = null;
@@ -281,7 +315,7 @@
   const Nav = Dice.nav = { el: null, roots: [] };
   // The layer on top decides where focus can go: a dialog, then search, then the side menus, then the page.
   Nav.root = function () {
-    for (const sel of ['#osk.open', '#dialog.open', '.navtrap', '.dov.on', '.dbar.on', '#wall.on', '#search.open', '#qam.open', '#menu.open']) { const r = Dice.$(sel); if (r) return r; }
+    for (const sel of ['#osk.open', '#dialog.open', '.dfind.on', '.navtrap', '.dov.on', '#wall.on', '#search.open', '#qam.open', '#menu.open']) { const r = Dice.$(sel); if (r) return r; }
     if (Dice.$('#app').classList.contains('running')) return Dice.$('#run');
     return Dice.$('#view');
   };

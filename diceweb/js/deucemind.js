@@ -91,7 +91,8 @@
   async function browserStatus() {
     if (!('LanguageModel' in window)) return { where: 'browser', ready: false, none: true };
     try {
-      const a = await window.LanguageModel.availability({ expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] });
+      // (some browsers take a long time to answer this, or never do: Deuce doesn't wait more than a moment)
+      const a = await Promise.race([new Promise((ok) => setTimeout(() => ok('slow'), 1500)), window.LanguageModel.availability({ expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] })]);
       return { where: 'browser', ready: a === 'available', avail: a, model: 'Gemini Nano, built into Chrome' };
     } catch (e) {
       return { where: 'browser', ready: false, none: true };

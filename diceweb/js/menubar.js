@@ -120,7 +120,7 @@
     MB.el.querySelector('.mb-shield').onclick = () => D.launch('settings', { arg: 'shield' });
     MB.el.querySelector('.mb-wifi').onclick = () => D.launch('settings', { arg: D.sys ? 'wifi' : 'you' });
     MB.el.querySelector('.mb-vol').onclick = () => (D.qam.isOpen() ? D.qam.close() : D.qam.open('quick'));
-    MB.el.querySelector('.mb-search').onclick = () => D.deskplus.bar();
+    MB.el.querySelector('.mb-search').onclick = () => D.find.toggle();
     MB.el.querySelector('.mb-deuce').onclick = () => { const p = D.$('.dp-dock'); if (p) p.click(); else if (D.deuceAsk) D.deuceAsk(''); };
     MB.el.querySelector('.mb-cc').onclick = () => (D.qam.isOpen() ? D.qam.close() : D.qam.open('quick'));
     MB.el.querySelector('.mb-clock').onclick = () => Desk.open('calendar');

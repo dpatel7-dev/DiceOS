@@ -388,7 +388,15 @@
     root.querySelector('.ax-brand').append(G.appIconEl('calendar', 30), h('<b>Axiom</b>'));
     const main = root.querySelector('.ax-main');
     bd.attach(root);
-    let view = 'today', taskFilter = 'open', classFilter = '', calY = new Date().getFullYear(), calM = new Date().getMonth(), calPick = L.dayKey(new Date()), noteId = null, adding = false;
+    // where to start: Deuce and Search can open the calendar, a new event or one event
+    let calOpts = {};
+    const go = (arg) => {
+      const a = String(arg || '');
+      if (/^(calendar|new|event:)/.test(a)) { view = 'calendar'; calOpts = a === 'new' ? { create: true } : a.startsWith('event:') ? { event: a.slice(6) } : {}; return true; }
+      if (/^(today|tasks|classes|notes)$/.test(a)) { view = a; return true; }
+      return false;
+    };
+    let view = 'today', taskFilter = 'open', classFilter = '', noteId = null, noteClass = null, adding = false;
     const save = () => D.save();
     const cls = (id) => A.classes.find((c) => c.id === id);
     const today = () => L.dayKey(new Date());
@@ -448,6 +456,24 @@
         q.append(add, cl, st);
       }
       const cols = main.querySelector('.ax-cols');
+      // today on the calendar: events and classes, in order
+      if (D.axiom) {
+        const now = new Date(), day = D.axiom.items(today(), today()).filter((x) => x.kind !== 'task');
+        const s = h('<section class="ax-card ax-sched"><h3>On your calendar<span>' + day.length + '</span></h3><div class="ax-list"></div></section>');
+        const box = s.querySelector('.ax-list');
+        if (!day.length) box.innerHTML = '<p class="ax-empty">Nothing on the calendar today.</p>';
+        day.slice(0, 7).forEach((x) => {
+          const past = !x.allDay && x.end < now, on = !x.allDay && x.start <= now && x.end > now;
+          const r = h('<button class="ax-ev' + (past ? ' past' : '') + (on ? ' now' : '') + '" style="--c:' + x.color + '"><span>' + esc(x.allDay ? 'All day' : x.start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '</span><b></b></button>');
+          r.querySelector('b').textContent = x.title + (x.where ? ', ' + x.where : '');
+          r.onclick = () => { view = 'calendar'; calOpts = x.kind === 'event' && !x.ro ? { event: x.ev.id } : {}; render(); };
+          box.appendChild(r);
+        });
+        const more = h('<button class="ax-link" data-nav data-key="ax:tocal">Open the calendar</button>');
+        more.onclick = () => { view = 'calendar'; render(); };
+        s.appendChild(more);
+        cols.appendChild(s);
+      }
       [['Overdue', b.overdue, 'Nothing overdue.', 'late'], ['Due today', b.today, 'Nothing due today.'], ['This week', b.week, 'A clear week.'], ['Tests and quizzes', b.tests, 'No tests coming up.']].forEach(([t, arr, empty, cl]) => {
         const s = h('<section class="ax-card' + (cl ? ' ' + cl : '') + '"><h3>' + t + '<span>' + arr.length + '</span></h3></section>');
         s.appendChild(list(arr.slice(0, 6), empty));
@@ -496,60 +522,76 @@
       main.appendChild(grid);
       if (adding) setTimeout(() => f.elements.name.focus(), 0);
     }
+    let cal = null;
     function pageCalendar() {
-      main.innerHTML = '<header class="ax-head row"><h1></h1><span class="ax-nav"><button class="ax-btn" data-nav data-key="ax:prev" aria-label="Last month">‹</button><button class="ax-btn" data-nav data-key="ax:now">Today</button><button class="ax-btn" data-nav data-key="ax:next" aria-label="Next month">›</button></span></header>' +
-        '<div class="ax-cal"><div class="ax-month"><div class="ax-days">' + DAYS.map((d) => '<span>' + d + '</span>').join('') + '</div><div class="ax-grid" role="grid"></div></div><aside class="ax-day"></aside></div>';
-      main.querySelector('h1').textContent = new Date(calY, calM, 1).toLocaleDateString([], { month: 'long', year: 'numeric' });
-      const grid = main.querySelector('.ax-grid'), tk = today();
-      L.monthGrid(calY, calM).forEach((c) => {
-        const due = A.tasks.filter((t) => t.due === c.key);
-        const dots = due.slice(0, 4).map((t) => '<b style="--c:' + ((cls(t.classId) || {}).color || '#d4a857') + '"' + (t.done ? ' class="d"' : '') + '></b>').join('');
-        const b = h('<button role="gridcell" data-nav data-key="ax:' + c.key + '" class="' + (c.inMonth ? '' : 'out ') + (c.key === tk ? 'today ' : '') + (c.key === calPick ? 'on' : '') + '"><span>' + c.d + '</span>' + (dots ? '<i class="ax-dots">' + dots + '</i>' : '') + '</button>');
-        b.setAttribute('aria-label', nice(c.key, { weekday: 'long', month: 'long', day: 'numeric' }) + (due.length ? ', ' + due.length + ' due' : ''));
-        b.onclick = () => { calPick = c.key; if (!c.inMonth) { calY = c.y; calM = c.m; } render(); };
-        grid.appendChild(b);
-      });
-      const side = main.querySelector('.ax-day');
-      side.appendChild(h('<h3>' + esc(calPick === tk ? 'Today' : nice(calPick, { weekday: 'long', month: 'long', day: 'numeric' })) + '</h3>'));
-      side.appendChild(list(A.tasks.filter((t) => t.due === calPick).sort((a, b) => (a.time || '99').localeCompare(b.time || '99')), 'Nothing due.'));
-      side.appendChild(taskForm({ due: calPick }));
-      main.querySelector('[data-key="ax:prev"]').onclick = () => { calM--; if (calM < 0) { calM = 11; calY--; } render(); };
-      main.querySelector('[data-key="ax:next"]').onclick = () => { calM++; if (calM > 11) { calM = 0; calY++; } render(); };
-      main.querySelector('[data-key="ax:now"]').onclick = () => { const t = new Date(); calY = t.getFullYear(); calM = t.getMonth(); calPick = L.dayKey(t); render(); };
+      cal = D.axiomCal(main, ctx, calOpts);
+      calOpts = {};
     }
+    // class notes live in the Notes app now (School, a folder per class), so they're Markdown files
+    // you can also open from Files or Terminal. Here: by class, read formatted, tick checklists.
     function pageNotes() {
-      main.innerHTML = '<header class="ax-head row"><div><h1>Notes</h1><p>Your thoughts.</p></div><button class="ax-btn gold" data-nav data-key="ax:nnew">+ New note</button></header><div class="ax-notes"><div class="ax-nlist"></div><div class="ax-ned"></div></div>';
-      main.querySelector('[data-key="ax:nnew"]').onclick = () => { const n = { id: uid(), title: '', body: '', classId: null, at: Date.now() }; A.notes.unshift(n); noteId = n.id; save(); render(); setTimeout(() => main.querySelector('.ax-ned input').focus(), 0); };
+      const NA = D.notesApi, MD = window.DiceMD;
+      main.innerHTML = '<header class="ax-head row"><div><h1>Notes</h1><p>Kept in Notes, in the School notebook.</p></div><div class="ax-hbtns"><button class="ax-btn" data-nav data-key="ax:nopen">Open Notes</button><button class="ax-btn gold" data-nav data-key="ax:nnew">+ New note</button></div></header>' +
+        '<div class="ax-nchips" role="group" aria-label="Class"></div><div class="ax-notes"><div class="ax-nlist"></div><div class="ax-ned"></div></div>';
+      if (!NA) { main.querySelector('.ax-notes').innerHTML = '<p class="ax-empty">Notes isn\'t here.</p>'; return; }
+      const clsName = (c) => c.name.replace(/[/\\]/g, '-').trim().slice(0, 40);
+      const classOfRel = (rel) => { const p = rel.split('/'); return p.length > 2 ? A.classes.find((c) => clsName(c) === p[1]) || { name: p[1], color: '#96969f' } : null; };
+      const notes = NA.all().filter((n) => n.book === 'School').filter((n) => !noteClass || (classOfRel(n.rel) || {}).id === noteClass).sort((a, b) => (b.t || 0) - (a.t || 0));
+      const chips = main.querySelector('.ax-nchips');
+      [{ id: null, name: 'All classes' }].concat(A.classes).forEach((c) => {
+        const b = h('<button class="ax-nchip" data-nav data-key="ax:nc-' + (c.id || 'all') + '" aria-pressed="' + (noteClass === c.id) + '">' + (c.color ? '<i style="background:' + esc(c.color) + '"></i>' : '') + esc(c.name) + '</button>');
+        b.onclick = () => { noteClass = c.id; noteId = null; render(); };
+        chips.appendChild(b);
+      });
+      main.querySelector('[data-key="ax:nopen"]').onclick = () => D.launch('notes', { arg: noteId ? 'open:' + noteId : 'find:' });
+      main.querySelector('[data-key="ax:nnew"]').onclick = () => {
+        const c = A.classes.find((x) => x.id === noteClass);
+        const rel = NA.create('School' + (c ? '/' + clsName(c) : ''), c ? c.name + ' notes' : 'Untitled', '');
+        D.launch('notes', { arg: 'open:' + rel });
+      };
       const nl = main.querySelector('.ax-nlist'), ed = main.querySelector('.ax-ned');
-      const notes = A.notes.slice().sort((a, b) => b.at - a.at);
-      if (!notes.length) { nl.innerHTML = '<p class="ax-empty">No notes yet.</p>'; ed.innerHTML = '<p class="ax-empty">Make a note, and link it to a class if you like.</p>'; return; }
-      if (!notes.find((n) => n.id === noteId)) noteId = notes[0].id;
+      if (!notes.length) { nl.innerHTML = '<p class="ax-empty">No notes yet.</p>'; ed.innerHTML = '<p class="ax-empty">Press New note. It opens in Notes, filed under this class, and shows up here.</p>'; return; }
+      if (!notes.find((n) => n.rel === noteId)) noteId = notes[0].rel;
       notes.forEach((n) => {
-        const b = h('<button class="ax-nitem' + (n.id === noteId ? ' on' : '') + '" data-nav data-key="ax:n-' + n.id + '"><b>' + esc(n.title || 'Untitled') + '</b><span>' + chip(cls(n.classId)) + esc((n.body || '').slice(0, 60) || 'Empty') + '</span></button>');
-        b.onclick = () => { noteId = n.id; render(); };
+        const c = classOfRel(n.rel);
+        const b = h('<button class="ax-nitem' + (n.rel === noteId ? ' on' : '') + '" data-nav data-key="ax:n-' + esc(n.rel) + '"><b></b><span>' + (c ? chip(c) : '') + '</span></button>');
+        b.querySelector('b').textContent = n.title;
+        b.querySelector('span').appendChild(document.createTextNode(MD.snippet(n.text, 60) || 'Empty'));
+        b.onclick = () => { noteId = n.rel; render(); };
         nl.appendChild(b);
       });
-      const n = A.notes.find((x) => x.id === noteId);
-      ed.innerHTML = '<input data-nav data-key="ax:ntitle" placeholder="Title" aria-label="Title" maxlength="100"><div class="ax-nrow"><select data-nav data-key="ax:nclass" aria-label="Class"><option value="">No class</option>' +
-        A.classes.map((c) => '<option value="' + c.id + '"' + (c.id === n.classId ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select><button class="ax-link small" data-nav data-key="ax:ndel">Delete note</button></div><textarea aria-label="Note" placeholder="Write here"></textarea>';
-      const ti = ed.querySelector('input'), ta = ed.querySelector('textarea');
-      ti.value = n.title; ta.value = n.body;
-      let t0 = 0;
-      const keep = () => { n.title = ti.value; n.body = ta.value; n.at = Date.now(); clearTimeout(t0); t0 = setTimeout(() => { save(); const it = nl.querySelector('.on b'); if (it) it.textContent = n.title || 'Untitled'; }, 400); };
-      ti.oninput = keep; ta.oninput = keep;
-      ed.querySelector('select').onchange = (e) => { n.classId = e.target.value || null; save(); render(); };
-      ed.querySelector('[data-key="ax:ndel"]').onclick = (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Delete it?'; return; } A.notes = A.notes.filter((x) => x !== n); noteId = null; save(); render(); };
+      const n = notes.find((x) => x.rel === noteId);
+      ed.innerHTML = '<div class="ax-nrow"><h2></h2><button class="ax-link small" data-nav data-key="ax:nedit">Edit in Notes</button></div><article class="md ax-md"></article>';
+      ed.querySelector('h2').textContent = n.title;
+      const art = ed.querySelector('article');
+      art.innerHTML = MD.render(n.text) || '<p class="ax-empty">Empty. Press Edit in Notes to write in it.</p>';
+      ed.querySelector('[data-key="ax:nedit"]').onclick = () => D.launch('notes', { arg: 'open:' + n.rel });
+      art.addEventListener('click', (e) => {
+        const box = e.target.closest('input[type=checkbox][data-line]');
+        if (box) {
+          const file = L.walk(D.state.disk, D.home() + '/notes/' + n.rel);
+          if (file) { file.text = MD.toggle(file.text, +box.dataset.line); file.t = Date.now(); D.save(); D.emit('notes-changed', n.rel); }
+          render(); return;
+        }
+        const w = e.target.closest('.md-wiki');
+        if (w) { e.preventDefault(); NA.open(w.dataset.note); }
+      });
     }
 
     function look() { return A.theme === 'calm' ? 'calm' : 'dawn'; }
     function render() {
       root.dataset.look = look();
+      main.classList.remove('axc-on');
+      if (cal && cal.off) { cal.off(); cal = null; }
       root.querySelectorAll('.ax-tab').forEach((b) => b.setAttribute('aria-current', String(b.dataset.v === view)));
       root.querySelectorAll('[data-th]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.th === look())));
       ({ today: pageToday, tasks: pageTasks, classes: pageClasses, calendar: pageCalendar, notes: pageNotes })[view]();
       ctx.setTitle('Axiom');
     }
     root.querySelectorAll('.ax-tab').forEach((b) => { b.onclick = () => { view = b.dataset.v; adding = false; render(); main.scrollTop = 0; }; });
+    go(ctx.arg);
+    const offGo = D.on('calendar:go', (arg) => { if (go(arg)) render(); });
+    const offNotes = D.on('notes-changed', () => { if (view === 'notes' && !main.contains(document.activeElement)) render(); });
     root.querySelectorAll('[data-th]').forEach((b) => { b.onclick = () => { A.theme = b.dataset.th; save(); bd.reset(); render(); }; });
     render();
     setTimeout(() => { if (ctx.mode === 'run') D.nav.first(root); }, 40);
@@ -557,11 +599,12 @@
 
     return {
       frame(now) { if (E.study) E.study.frame(now); else bd.frame(now); },
+      unmount() { offGo(); offNotes(); if (cal && cal.off) cal.off(); },
       onAction(a) {
         if (E.study) return E.study.action(a);
         if (E.over) return E.over.action(a);
         if (a === 'a') { const el = document.activeElement; if (el && root.contains(el) && el.form && el.tagName !== 'BUTTON') { el.form.requestSubmit(); return true; } if (el && root.contains(el) && el.tagName === 'BUTTON') { el.click(); return true; } return false; }
-        if (view === 'calendar' && (a === 'lb' || a === 'rb')) { main.querySelector('[data-key="ax:' + (a === 'lb' ? 'prev' : 'next') + '"]').click(); return true; }
+        if (view === 'calendar' && cal && cal.onAction(a)) return true;
         if (a === 'b' && view !== 'today') { view = 'today'; adding = false; render(); return true; }
         return false;
       },

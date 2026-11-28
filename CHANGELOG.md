@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.0
+
+- DiceWeb 2.7.0: Axiom's calendar rebuilt (Day, Week, Month and List, repeating events, reminders, plain-words adding, .ics files in and out, subscribing to webcal links), Notes rebuilt (notebooks, Markdown, checklists, links between notes, tags, search), one Search for everything on Ctrl+Space, Terminal with tabs, panes, completion lists and history search, Deuce that does much more without its brain, and smoother typing and dragging.
+- diced fetches calendars for Axiom (`/api/calendar?url=`): webcal:// and https:// (and http://) only, 20 seconds and 8 MB at most, and only an iCalendar (BEGIN:VCALENDAR) is passed back, so it can't be used to read other pages.
+- Each Terminal tab or pane is its own shell over diced's WebSocket.
+- Deuce looks words up through `/api/lookup` too (the Free Dictionary API, as well as ESPN's scoreboard).
+
 ## 2.6.0
 
 - DiceWeb 2.6.0: the top bar and dock fit the screen, widescreen monitors, the Dice menu on the Windows key, a cinematic Traced start-up, SereneTab rebuilt with its tabs down the side, hum instead of Music, and tidy, hey, magpie, den and gossip built in.

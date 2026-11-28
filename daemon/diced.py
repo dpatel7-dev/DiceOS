@@ -276,7 +276,7 @@ def tuner_lineup(host):
 
 # Deuce looks up a few things (which channel a game is on) from sites browsers can't always
 # reach directly; only these, and only to read.
-LOOKUP_HOSTS = ('site.api.espn.com',)
+LOOKUP_HOSTS = ('site.api.espn.com', 'api.dictionaryapi.dev')
 
 
 def lookup(url):
@@ -293,6 +293,32 @@ def lookup(url):
         return {'ok': True, 'data': json.loads(body)}
     except (OSError, ValueError, urllib.error.URLError) as e:
         return {'ok': False, 'error': 'Couldn\'t look it up (%s).' % (getattr(e, 'reason', None) or e)}
+
+
+def fetch_calendar(url, limit=8 * 1024 * 1024):
+    """A calendar Axiom subscribes to (a webcal:// or https:// link to an .ics file). Most calendar
+    sites don't let web pages fetch them, so DiceWeb asks Dice. It only hands back calendars."""
+    url = str(url or '').strip()
+    if re.match(r'^webcals?://', url, re.I):
+        url = 'https://' + re.sub(r'^webcals?://', '', url, flags=re.I)
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return {'ok': False, 'error': 'That isn\'t a web address.'}
+    if u.scheme not in ('http', 'https') or not u.hostname:
+        return {'ok': False, 'error': 'That isn\'t a web address.'}
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'DiceOS/' + VERSION + ' (Axiom calendar)', 'Accept': 'text/calendar, text/plain;q=0.8, */*;q=0.5'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            body = r.read(limit + 1)
+    except (OSError, ValueError, urllib.error.URLError) as e:
+        return {'ok': False, 'error': 'Couldn\'t get it (%s).' % (getattr(e, 'reason', None) or e)}
+    if len(body) > limit:
+        return {'ok': False, 'error': 'That calendar is too big (over 8 MB).'}
+    text = body.decode('utf-8', 'replace').lstrip('\ufeff')
+    if 'BEGIN:VCALENDAR' not in text[:4000].upper():
+        return {'ok': False, 'error': 'That address isn\'t a calendar. Look for a link ending in .ics, or one that starts with webcal://.'}
+    return {'ok': True, 'text': text}
 
 
 # ---------------------------------------------------------------------------
@@ -2997,6 +3023,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.brain.state())
         if path == '/api/lookup':
             return self.send(200, lookup(q.get('url', '')))
+        if path == '/api/calendar':
+            return self.send(200, fetch_calendar(q.get('url', '')))
         if path == '/api/tuner':
             return self.send(200, tuner_lineup(q.get('host', '')))
         if path == '/api/files/tree':

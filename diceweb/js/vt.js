@@ -256,7 +256,7 @@
       div.innerHTML = html.replace(/\s+$/, (m) => m) || ' ';
     }
     render() {
-      const night = document.documentElement.getAttribute('data-look') === 'dark';
+      const night = this.opts.dark ? !!this.opts.dark() : document.documentElement.getAttribute('data-look') === 'dark';
       if (night !== this.night) { this.night = night; this.pal = null; for (let i = 0; i < this.rows; i++) this.dirty.add(i); }
       while (this.scrEl.children.length < this.rows) { const d = document.createElement('div'); d.className = 'vt-row'; this.scrEl.appendChild(d); }
       while (this.scrEl.children.length > this.rows) this.scrEl.lastChild.remove();

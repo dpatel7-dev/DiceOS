@@ -125,17 +125,25 @@
   ];
   const HELP = [
     'Things you can type:',
-    '  ls [folder]        what\'s in a folder',
-    '  cd <folder>        go into a folder (cd .. goes back out)',
-    '  cat <file>         show a file',
-    '  echo hi > f.txt    write a file (>> adds to the end)',
-    '  mkdir, touch, rm   make a folder, make a file, remove one',
-    '  roll [2d6]         roll some dice',
-    '  apps               every app in DiceWeb',
-    '  open <app>         open one, like "open music"',
-    '  say <friend> hi    a friend says something',
+    '  ls [folder]          what\'s in a folder (tree shows everything under it)',
+    '  cd <folder>          go into a folder (cd .. goes back out, cd - goes back)',
+    '  cat <file>           show a file (head and tail show the start or the end)',
+    '  echo hi > f.txt      write a file (>> adds to the end). Works after any command',
+    '  mkdir, touch         make a folder, make a file',
+    '  cp, mv, rm           copy, move or rename, remove (-r for folders)',
+    '  grep <words> [file]  lines with those words (-i any case, -n line numbers, -v the rest)',
+    '  find [folder] -name "*.md"   files by name, anywhere under a folder',
+    '  wc, sort, uniq       count lines and words, sort lines, drop repeats',
+    '  a | b                send what a prints into b, like: cat list.txt | grep milk | wc -l',
+    '  a && b, a ; b        one after the other (&& only if the first worked)',
+    '  calc 12*7, cal       a sum, this month\'s calendar',
+    '  roll [2d6]           roll some dice',
+    '  apps, open <app>     every app in DiceWeb, open one, like "open notes"',
+    '  say <friend> hi      a friend says something',
     '  look day|night|auto',
     '  neofetch, date, whoami, uptime, history, fortune, clear, exit',
+    'Keys: Tab completes, Ctrl+R searches what you typed before, → takes the grey suggestion,',
+    '  Ctrl+Shift+T a new tab, Ctrl+Shift+D side by side, Ctrl+Shift+F find in what\'s shown.',
   ];
   function parseDice(arg, rand) {
     const m = /^(\d{0,2})d(\d{1,3})$/i.exec(arg || 'd6');
@@ -156,20 +164,90 @@
     if (cur || had) out.push(cur);
     return out;
   }
-  // env: {disk, cwd, user, apps:[{id,name,kind}], friends:{id:name}, rand, now, started, history, look, screen, version}
-  // Returns {out:[lines], cwd, clear, open, look, exit, changed}
+  // split on | ; && > outside quotes: [{text, sep}] where sep is what came before this piece
+  function splitTop(line, seps) {
+    const out = []; let cur = '', q = null, sep = null;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { cur += ch; if (ch === q) q = null; continue; }
+      if (ch === '"' || ch === "'") { q = ch; cur += ch; continue; }
+      const hit = seps.find((x) => line.startsWith(x, i));
+      if (hit && !(hit === '|' && line[i + 1] === '|')) { out.push({ text: cur, sep }); cur = ''; sep = hit; i += hit.length - 1; continue; }
+      cur += ch;
+    }
+    out.push({ text: cur, sep });
+    return out;
+  }
+  const plain = (l) => (typeof l === 'string' ? l : l.s.map((x) => x[0]).join(''));
+  // glob: * and ? (for find -name and grep's file lists)
+  const globRe = (g) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
+  // env: {disk, cwd, user, apps:[{id,name,kind}], friends:{id:name}, rand, now, started, history, look, screen, version, prev}
+  // Returns {out:[lines], cwd, clear, open, look, exit, changed, prev}
+  // Lines can be chained (a && b, a ; b), piped (a | b | c) and sent to a file (> f, >> f).
   function run(line, env) {
-    const res = { out: [], cwd: env.cwd, changed: false };
-    const home = '/home/' + env.user;
-    line = line.trim();
+    const res = { out: [], cwd: env.cwd, changed: false, prev: env.prev };
+    line = String(line || '').trim();
     if (!line) return res;
-    // "echo x > file" and "echo x >> file"
+    let ok = true;
+    for (const part of splitTop(line, ['&&', ';'])) {
+      if (!part.text.trim()) continue;
+      if (part.sep === '&&' && !ok) continue;
+      ok = pipeline(part.text.trim(), Object.assign({}, env, { cwd: res.cwd, prev: res.prev }), res);
+      if (res.exit) break;
+    }
+    return res;
+  }
+  function pipeline(text, env, res) {
+    const home = '/home/' + env.user;
+    const stages = splitTop(text, ['|']).map((x) => x.text.trim());
+    // "… > file" or "… >> file" at the end
     let redirect = null;
-    const rm = /^(.*?)\s*(>>?)\s*([^>]+)$/.exec(line);
-    if (rm && /^echo\b/.test(line)) { line = rm[1]; redirect = { append: rm[2] === '>>', path: rm[3].trim() }; }
+    const last = splitTop(stages[stages.length - 1], ['>>', '>']);
+    if (last.length > 1) { stages[stages.length - 1] = last[0].text.trim(); const tgt = last[last.length - 1]; redirect = { append: tgt.sep === '>>', path: tokens(tgt.text.trim())[0] || '' }; }
+    let input = null, ok = true;
+    for (let i = 0; i < stages.length; i++) {
+      const sub = { out: [], cwd: res.cwd, changed: false, prev: res.prev };
+      if (!stages[i]) { res.out.push('Nothing on one side of a |'); return false; }
+      one(stages[i], Object.assign({}, env, { cwd: res.cwd, prev: res.prev, piped: i < stages.length - 1 || !!redirect }), sub, input);
+      ['clear', 'exit', 'open', 'look', 'rolled', 'say'].forEach((k) => { if (sub[k] !== undefined) res[k] = sub[k]; });
+      if (sub.changed) res.changed = true;
+      if (sub.cwd !== res.cwd) { res.prev = res.cwd; res.cwd = sub.cwd; }
+      ok = !sub.err;
+      if (i < stages.length - 1) input = sub.out.map(plain);
+      else if (redirect) {
+        if (!redirect.path) { res.out.push('Which file? Like: ls > list.txt'); return false; }
+        const err = writeFile(env.disk, resolve(res.cwd, redirect.path, home), sub.out.map(plain).join('\n'), redirect.append);
+        if (err) { res.out.push(redirect.path + ': ' + err); return false; }
+        res.changed = true;
+      } else sub.out.forEach((l) => res.out.push(l));
+    }
+    return ok;
+  }
+  // one command; stdin is the lines piped in (or null)
+  function one(line, env, res, stdin) {
+    const home = '/home/' + env.user;
     const [cmd, ...args] = tokens(line);
+    if (!cmd) return;
     const say = (s) => res.out.push(s);
+    const fail = (s) => { res.err = true; res.out.push(s); };
     const at = (p) => resolve(env.cwd, p, home);
+    const flags = args.filter((a) => /^-[a-z]+$/i.test(a)).join('').replace(/-/g, '');
+    const rest = args.filter((a) => !/^-[a-z]+$/i.test(a));
+    // the text to work on: the files named, or what was piped in
+    const linesOf = (names, name) => {
+      if (!names.length) return stdin || null;
+      const out = [];
+      for (const a of names) {
+        const n = walk(env.disk, at(a));
+        if (!n) { fail(name + ': nothing called ' + a); continue; }
+        if (n.type === 'dir') { fail(name + ': ' + a + ' is a folder'); continue; }
+        if (n.blob) { fail(name + ': ' + a + ' isn\'t text'); continue; }
+        (n.text || '').split('\n').forEach((l) => out.push(l));
+      }
+      return out;
+    };
+    const count = (def) => { const i = args.indexOf('-n'); const v = i >= 0 ? +args[i + 1] : /^-\d+$/.test(args[0] || '') ? -args[0] : def; return isFinite(v) && v >= 0 ? v : def; };
+    const files = () => { const i = args.indexOf('-n'); return args.filter((a, k) => !/^-/.test(a) && !(i >= 0 && k === i + 1)); };
     switch (cmd.toLowerCase()) {
       case 'help': case '?': HELP.forEach(say); break;
       case 'clear': case 'cls': res.clear = true; break;
@@ -180,23 +258,20 @@
       case 'uptime': { const m = Math.max(0, Math.round((env.now - env.started) / 60000)); say('up ' + (m < 1 ? 'less than a minute' : m + (m === 1 ? ' minute' : ' minutes'))); break; }
       case 'fortune': say(FORTUNES[Math.floor(env.rand() * FORTUNES.length)]); break;
       case 'history': (env.history || []).forEach((h, i) => say(String(i + 1).padStart(4) + '  ' + h)); break;
-      case 'echo': {
-        const text = args.join(' ');
-        if (redirect) { const err = writeFile(env.disk, at(redirect.path), text, redirect.append); if (err) say('echo: ' + err); else res.changed = true; }
-        else say(text);
-        break;
-      }
+      case 'echo': say(args.join(' ')); break;
       case 'ls': case 'dir': {
         const p = at(args.filter((a) => !a.startsWith('-'))[0] || '.');
         const node = walk(env.disk, p);
         if (!node) { say('ls: nothing called ' + (args[0] || p)); break; }
         if (node.type === 'file') { say(p.split('/').pop()); break; }
         const names = Object.keys(node.kids).sort();
-        if (!names.length) { say('(empty)'); break; }
+        if (!names.length) { if (!env.piped) say('(empty)'); break; }
+        if (env.piped) { names.forEach((n) => say(n + (node.kids[n].type === 'dir' ? '/' : ''))); break; }
         say({ s: names.map((n) => [node.kids[n].type === 'dir' ? n + '/  ' : n + '  ', node.kids[n].type === 'dir' ? 'dir' : 'file']) });
         break;
       }
       case 'cd': {
+        if (args[0] === '-') { if (env.prev) { res.cwd = env.prev; say(env.prev); } else fail('cd: there\'s no folder to go back to yet'); break; }
         const p = at(args[0] || '~');
         const node = walk(env.disk, p);
         if (!node) say('cd: nothing called ' + args[0]);
@@ -205,7 +280,7 @@
         break;
       }
       case 'cat': case 'type': case 'open-file': {
-        if (!args.length) { say('cat: which file? Like: cat readme.txt'); break; }
+        if (!args.length) { if (stdin) stdin.forEach(say); else say('cat: which file? Like: cat readme.txt'); break; }
         for (const a of args) {
           const node = walk(env.disk, at(a));
           if (!node) say('cat: nothing called ' + a);
@@ -292,6 +367,138 @@
         say({ s: [[' '.repeat(13), ''], ['███', 'p1'], ['███', 'p2'], ['███', 'p3'], ['███', 'p4'], ['███', 'p5'], ['███', 'p6']] });
         break;
       }
+      case 'cp': case 'copy': case 'mv': case 'move': case 'ren': case 'rename': {
+        const move = /^(mv|move|ren|rename)$/i.test(cmd), name = move ? 'mv' : 'cp', r = /r/i.test(flags);
+        if (rest.length < 2) { fail(name + ': from where to where? Like: ' + name + ' notes.txt old-notes.txt'); break; }
+        let dest = at(rest[rest.length - 1]);
+        const dn = walk(env.disk, dest);
+        for (const a of rest.slice(0, -1)) {
+          const src = at(a), sn = walk(env.disk, src);
+          if (!sn) { fail(name + ': nothing called ' + a); continue; }
+          if (sn.type === 'dir' && !move && !r) { fail('cp: ' + a + ' is a folder (cp -r copies a folder and everything in it)'); continue; }
+          const to = dn && dn.type === 'dir' ? dest + '/' + src.split('/').pop() : dest;
+          if (to === src || to.startsWith(src + '/')) { fail(name + ': can\'t put ' + a + ' inside itself'); continue; }
+          if (move && (src === home || src === '/' || src === '/home')) { fail('mv: DiceWeb won\'t move ' + src); continue; }
+          const { dir, name: base } = parentOf(env.disk, to);
+          if (!dir || dir.type !== 'dir' || !base) { fail(name + ': no folder for ' + to); continue; }
+          if (dir.kids[base] && dir.kids[base].type === 'dir' && sn.type !== 'dir') { fail(name + ': ' + base + ' is a folder'); continue; }
+          dir.kids[base] = move ? sn : JSON.parse(JSON.stringify(sn));
+          if (!move) dir.kids[base].t = env.now;
+          if (move) { const from = parentOf(env.disk, src); delete from.dir.kids[from.name]; }
+          res.changed = true;
+        }
+        break;
+      }
+      case 'grep': case 'search': {
+        if (!rest.length) { fail('grep: what should I look for? Like: grep milk shopping.txt'); break; }
+        const pat = rest[0], low = /i/.test(flags), names = rest.slice(1);
+        let lines = null;
+        const many = names.length > 1;
+        const hits = [];
+        const look = (list, label) => list.forEach((l, i) => {
+          const has = low ? l.toLowerCase().includes(pat.toLowerCase()) : l.includes(pat);
+          if (has === /v/.test(flags)) return;
+          hits.push([label, i + 1, l]);
+        });
+        if (!names.length) { if (!stdin) { fail('grep: in which file? Like: grep ' + pat + ' notes.txt'); break; } look(stdin, ''); }
+        else names.forEach((a) => { lines = linesOf([a], 'grep'); if (lines) look(lines, a); });
+        if (/c/.test(flags)) { say(String(hits.length)); break; }
+        if (!hits.length) { res.err = true; break; }
+        hits.forEach(([f, n, l]) => {
+          const pre = (many ? f + ':' : '') + (/n/.test(flags) ? n + ':' : '');
+          const parts = [], src = low ? l.toLowerCase() : l, p = low ? pat.toLowerCase() : pat;
+          if (pre) parts.push([pre, 'dim']);
+          let from = 0, k;
+          while (!/v/.test(flags) && p && (k = src.indexOf(p, from)) >= 0) { if (k > from) parts.push([l.slice(from, k), 'out']); parts.push([l.slice(k, k + p.length), 'hi']); from = k + p.length; }
+          parts.push([l.slice(from), 'out']);
+          say({ s: parts });
+        });
+        break;
+      }
+      case 'find': {
+        const startArg = rest[0] && !/^-/.test(rest[0]) && args.indexOf(rest[0]) < (args.indexOf('-name') < 0 ? 99 : args.indexOf('-name')) ? rest[0] : '.';
+        const ni = args.indexOf('-name'), pat = ni >= 0 ? args[ni + 1] : null, ti = args.indexOf('-type'), type = ti >= 0 ? args[ti + 1] : null;
+        const base = at(startArg), node = walk(env.disk, base);
+        if (!node) { fail('find: nothing called ' + startArg); break; }
+        const show = (p) => (startArg === '.' ? '.' + p.slice(base.length) : (startArg.replace(/\/$/, '') + p.slice(base.length)));
+        let n = 0;
+        (function look(nd, p) {
+          if (n > 400) return;
+          const name = p.split('/').pop();
+          if ((!pat || globRe(pat).test(name)) && (!type || (type === 'd') === (nd.type === 'dir')) && (p !== base || !pat)) { say({ s: [[show(p) || '.', nd.type === 'dir' ? 'dir' : 'file']] }); n++; }
+          if (nd.type === 'dir') Object.keys(nd.kids).sort().forEach((k) => look(nd.kids[k], p + '/' + k));
+        })(node, base);
+        if (!n) res.err = true;
+        break;
+      }
+      case 'head': case 'tail': {
+        const n = count(10), lines = linesOf(files(), cmd);
+        if (!lines) { fail(cmd + ': which file? Like: ' + cmd + ' -n 5 notes.txt'); break; }
+        (cmd === 'head' ? lines.slice(0, n) : lines.slice(Math.max(0, lines.length - n))).forEach(say);
+        break;
+      }
+      case 'wc': {
+        const names = rest, lines = linesOf(names, 'wc');
+        if (!lines) { fail('wc: which file? Like: wc notes.txt'); break; }
+        const text = lines.join('\n'), l = lines.length - (lines[lines.length - 1] === '' ? 1 : 0), w = (text.match(/\S+/g) || []).length, c = text.length;
+        if (flags) say([/l/.test(flags) ? l : null, /w/.test(flags) ? w : null, /c|m/.test(flags) ? c : null].filter((x) => x !== null).join(' '));
+        else say({ s: [[String(l), 'hi'], [' lines  ', 'out'], [String(w), 'hi'], [' words  ', 'out'], [String(c), 'hi'], [' letters', 'out']] });
+        break;
+      }
+      case 'sort': {
+        const lines = linesOf(rest, 'sort');
+        if (!lines) { fail('sort: which file? Like: sort names.txt'); break; }
+        const out = lines.slice().sort(/n/.test(flags) ? (a, b) => parseFloat(a) - parseFloat(b) : (a, b) => a.localeCompare(b));
+        (/r/.test(flags) ? out.reverse() : out).forEach(say);
+        break;
+      }
+      case 'uniq': {
+        const lines = linesOf(rest, 'uniq');
+        if (!lines) { fail('uniq: which file?'); break; }
+        const out = [];
+        lines.forEach((l) => { const p = out[out.length - 1]; if (p && p[0] === l) p[1]++; else out.push([l, 1]); });
+        out.forEach(([l, c]) => say(/c/.test(flags) ? String(c).padStart(4) + ' ' + l : l));
+        break;
+      }
+      case 'tree': {
+        const p = at(rest[0] || '.'), node = walk(env.disk, p);
+        if (!node || node.type !== 'dir') { fail('tree: ' + (rest[0] || '.') + ' isn\'t a folder'); break; }
+        say({ s: [[rest[0] || '.', 'dir']] });
+        let dirs = 0, fs = 0;
+        (function draw(nd, pre, depth) {
+          const ks = Object.keys(nd.kids).filter((k) => !k.startsWith('.')).sort();
+          ks.forEach((k, i) => {
+            const kid = nd.kids[k], end = i === ks.length - 1;
+            say({ s: [[pre + (end ? '└── ' : '├── '), 'dim'], [k + (kid.type === 'dir' ? '/' : ''), kid.type === 'dir' ? 'dir' : 'file']] });
+            if (kid.type === 'dir') { dirs++; if (depth < 6) draw(kid, pre + (end ? '    ' : '│   '), depth + 1); } else fs++;
+          });
+        })(node, '', 0);
+        say({ s: [['\n' + dirs + ' folder' + (dirs === 1 ? '' : 's') + ', ' + fs + ' file' + (fs === 1 ? '' : 's'), 'dim']] });
+        break;
+      }
+      case 'calc': case 'expr': case 'bc': {
+        const src = args.join(' ') || (stdin || []).join(' ');
+        if (!src) { fail('calc: what sum? Like: calc 12 * 7'); break; }
+        try { const n = calc(src); if (!isFinite(n)) throw new Error('x'); say({ s: [['= ', 'dim'], [calcText(n), 'hi']] }); } catch (e) { fail('calc: that isn\'t a sum I can do'); }
+        break;
+      }
+      case 'cal': {
+        const d = new Date(env.now), y = d.getFullYear(), m = d.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+        say({ s: [[('     ' + d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })).padEnd(20), 'hi']] });
+        say({ s: [['Su Mo Tu We Th Fr Sa', 'dim']] });
+        let row = [[' '.repeat(first * 3), '']];
+        for (let day = 1; day <= days; day++) {
+          row.push([String(day).padStart(2), day === d.getDate() ? 'die' : 'out'], [' ', '']);
+          if ((first + day) % 7 === 0 || day === days) { say({ s: row }); row = []; }
+        }
+        break;
+      }
+      case 'man': {
+        const want = (args[0] || '').toLowerCase(), hit = HELP.filter((l) => new RegExp('^\\s+(?:[a-z ,|&]*\\b)?' + want.replace(/[^a-z]/g, '') + '\\b').test(l));
+        if (!want) say('man: which command? Like: man grep');
+        else if (hit.length) hit.forEach(say); else fail('man: no page for ' + want + ' (type help to see them all)');
+        break;
+      }
       case 'sudo': say('DiceWeb has no administrator. It\'s just you, so you can already do everything here.'); break;
       case 'hi': case 'hello': case 'hey': say('Hi, ' + env.user + '! Type "help" to see what this Terminal can do.'); break;
       case 'notes': { const n = walk(env.disk, home + '/notes'); say(n && Object.keys(n.kids).length ? Object.keys(n.kids).join('\n') : 'No notes yet. Open Notes to write one.'); break; }
@@ -300,9 +507,8 @@
         say('To get the real apps on your computer, open Store (type "open store").');
         break;
       default:
-        say(cmd + ': not a command here. Type "help" to see what is.');
+        fail(cmd + ': not a command here. Type "help" to see what is.');
     }
-    return res;
   }
 
   // ---- Search -------------------------------------------------------------------
@@ -656,7 +862,7 @@
     Settings: 'quick', Sleep: 'sleep', StandBy: 'sleep', BrowserSearch: 'search', Power: 'power', PowerOff: 'power', WakeUp: 'power' };
   const remoteKey = (key) => REMOTE[key] || null;
 
-  const api = { clockNight, pickNext, newDisk, calc, calcText, monthGrid, dayKey, resolve, walk, writeFile, makeDir, remove, tokens, parseDice, run, HELP, score,
+  const api = { clockNight, pickNext, newDisk, calc, calcText, monthGrid, dayKey, resolve, walk, writeFile, makeDir, remove, tokens, parseDice, run, splitTop, HELP, score,
     sunPos, moonPos, cityTime, ENGINES, omni, howToShow, hostOf, weatherWords, addDays, planBuckets, eventsToTasks, remember, suggest, monogram, cleanUrl, nextSleep, readBackup,
     convert, parseTimer, parseTask, classesOn, classNow, studyWeek, snapRect, edgeZone, fitGrid, remoteKey, REMOTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

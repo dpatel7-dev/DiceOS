@@ -30,7 +30,7 @@
     const ov = h('<button class="launch ovbtn" aria-label="Overview (Super + Tab)" title="Overview"><svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="3" width="6" height="5" rx="1.2"/><rect x="10" y="3" width="6" height="5" rx="1.2"/><rect x="2" y="10" width="6" height="5" rx="1.2"/><rect x="10" y="10" width="6" height="5" rx="1.2"/></svg></button>');
     ov.onclick = () => P.overview();
     launch.after(ov);
-    const bar = h('<button class="launch barbtn" aria-label="Dice Bar (Ctrl + Space)" title="Dice Bar (Ctrl + Space)">' + D.glyph('search', 2) + '</button>');
+    const bar = h('<button class="launch barbtn" aria-label="Search (Ctrl + Space)" title="Search (Ctrl + Space)">' + D.glyph('search', 2) + '</button>');
     bar.onclick = () => P.bar();
     ov.after(bar);
     const ws = h('<div class="dws" role="group" aria-label="Desktops">' + [0, 1, 2, 3].map((i) => '<button data-ws="' + i + '" aria-label="Desktop ' + (i + 1) + '" title="Desktop ' + (i + 1) + ' (Ctrl + Alt + ' + (i + 1) + ')"></button>').join('') + '</div>');
@@ -109,7 +109,7 @@
       { label: 'Next world: ' + (NAMES[nextWorld()] || ''), icon: 'sun', run: () => { D.set('world', nextWorld()); D.emit('look'); } },
       '-',
       { label: 'Overview', icon: 'desktop', key: 'Super', run: () => P.overview() },
-      { label: 'Dice Bar', icon: 'search', key: 'Ctrl Space', run: () => P.bar() },
+      { label: 'Search', icon: 'search', key: 'Ctrl Space', run: () => P.bar() },
       { label: 'Night light', icon: 'warm', on: D.tools.warmOn(), run: () => D.tools.setWarm(D.tools.warmOn() ? 'off' : 'on') },
       { label: 'Settings', icon: 'gear', run: () => Desk.open('settings') },
     ]);
@@ -208,7 +208,6 @@
   }
 
   // ---- the Dice Bar ------------------------------------------------------------------------------------------------
-  let barEl = null, barSel = 0, barItems = [], barTarget = null, findQ = '', findT = 0, findItems = [];
   const clips = []; // things copied, newest first (only kept while DiceOS runs)
   const NAMES = { look: 'Look', sound: 'Sound', wifi: 'Wi-Fi', bt: 'Bluetooth', display: 'Screen', pads: 'Controllers and keys', start: 'Starting up', storage: 'Storage', about: 'About', cloud: 'Dice Cloud', me: 'You', remote: 'TV remote', desk: 'Desktop', power: 'Power' };
   function actions() {
@@ -233,95 +232,10 @@
     (D.settingsSections ? D.settingsSections() : Object.entries(NAMES)).forEach(([k, n]) => A.push(['Settings: ' + n, 'settings ' + k + ' ' + n.toLowerCase(), 'gear', () => D.launch('settings', { arg: k })]));
     return A.map(([name, words, icon, run]) => ({ kind: 'Do it', name, words, icon, run }));
   }
-  function results(q) {
-    const v = q.trim(), out = [], tk = L.dayKey(new Date());
-    if (!v) {
-      D.state.recent.slice(0, 6).map((id) => D.app(id)).filter((a) => a && !a.suite).forEach((a) => out.push({ kind: 'Recent', name: a.name, app: a }));
-      return out.concat(actions().slice(0, 4));
-    }
-    // a sum
-    if (/[\d)]\s*[-+*/×÷%^]\s*[\d(.]|^\s*\(/.test(v) && !/[a-z]/i.test(v.replace(/e[+-]?\d/gi, ''))) {
-      try { const n = L.calc(v.replace(/\^/g, '**').replace(/\*\*/g, '*')); if (isFinite(n)) out.push({ kind: 'Sum', name: '= ' + L.calcText(n), sub: 'Enter copies it', icon: 'chart', run: () => D.copy(L.calcText(n).replace(/,/g, '')) }); } catch (e) { /* not a sum */ }
-    }
-    const conv = L.convert(v);
-    if (conv) out.push({ kind: 'Convert', name: conv.text, sub: 'Enter copies the answer', icon: 'chart', run: () => D.copy(String(+conv.value.toPrecision(6))) });
-    const ms = L.parseTimer(v);
-    if (ms) out.push({ kind: 'Timer', name: 'Start a ' + (ms >= 60000 ? Math.round(ms / 6000) / 10 + '-minute' : Math.round(ms / 1000) + '-second') + ' timer', sub: 'The Clock rings when it\'s done', icon: 'timer', run: () => { const T = D.timer || (D.timer = {}); Object.assign(T, { total: ms, left: ms, end: Date.now() + ms, running: true }); D.toast({ icon: 'timer', c: '#2f9e8f', title: 'Timer started', text: 'It rings in ' + Math.round(ms / 60000 * 10) / 10 + ' minutes.' }); } });
-    const task = L.parseTask(v, tk);
-    if (task && D.app('calendar')) out.push({ kind: 'Axiom', name: 'Add "' + task.title + '"', sub: 'Due ' + (task.due === tk ? 'today' : task.due === L.addDays(tk, 1) ? 'tomorrow' : new Date(task.due + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })), icon: 'bell', run: () => { const A = D.state.axiom || (D.state.axiom = { classes: [], tasks: [], notes: [], theme: 'dawn' }); (A.tasks = A.tasks || []).push({ id: Date.now().toString(36), title: task.title, classId: null, type: 'homework', due: task.due, time: '', done: false }); D.save(); D.toast({ icon: 'bell', c: '#d4a857', title: 'Added to Axiom', text: task.title }); } });
-    // ":heart" and the like: emoji, straight in
-    if (/^:\S/.test(v)) D.extras.emojiFind(v).slice(0, 6).forEach((x) => out.push({ kind: 'Emoji', name: x.e + '  ' + x.words.split(' ')[0], sub: 'Enter puts it where you were typing, or copies it', icon: 'dots', run: () => D.extras.put(x.e, barTarget) }));
-    // "send <a link or some words>": Dice Drop, to each of your other computers
-    const snd = /^send\s+(?:to\s+tv\s+)?(.+)$/i.exec(v);
-    if (snd && D.cloud && D.cloud.on()) {
-      const what = snd[1].trim(), url = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(what) && !/\s/.test(what) ? (/^https?:/i.test(what) ? what : 'https://' + what) : '';
-      D.cloud.devices().filter((d) => !d.me).slice(0, 4).forEach((d) => out.push({ kind: 'Dice Drop', name: 'Send to ' + d.name, sub: url || what.slice(0, 80), icon: d.tv ? 'tv' : 'desktop',
-        run: () => D.cloud.send(d.id, url ? { url } : { text: what }).then((ok) => D.toast({ icon: 'cloud', c: ok ? '#4b7bec' : '#e5534b', title: ok ? 'Sent to ' + d.name : 'Not sent yet', text: ok ? 'It shows up there in a few seconds.' : 'It goes as soon as Dice Cloud can be reached.' })) }));
-    }
-    const items = [];
-    Desk.wins.forEach((w) => items.push({ kind: 'Window', name: w.el.querySelector('.wt').textContent, words: w.app.name, icon: 'desktop', run: () => Desk.focus(w) }));
-    D.all().filter((a) => !a.suite || D.state.seen).forEach((a) => items.push({ kind: a.suite ? 'For your computer' : 'App', name: a.name, words: (a.words || '') + ' ' + (a.blurb || ''), app: a }));
-    actions().forEach((a) => items.push(a));
-    clips.forEach((c) => items.push({ kind: 'Copied', name: c.slice(0, 80), words: c, icon: 'copy', run: () => paste(c) }));
-    // when it's already a sum, a conversion, a timer or a task, only names that really match come too
-    const strict = out.length > 0, lv = v.toLowerCase();
-    items.filter((it) => (!strict && !(it.app && it.app.suite)) || it.name.toLowerCase().includes(lv))
-      .map((it) => [L.score(v, it), it]).filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 7).forEach((x) => out.push(x[1]));
-    // your files, by name (they arrive a moment later on DiceOS)
-    if (v.length >= 2 && !/^[:=]/.test(v)) {
-      if (findQ !== v) { findQ = v; clearTimeout(findT); findT = setTimeout(() => D.extras.findFiles(v).then((items) => { if (findQ === v) { findItems = items; if (barEl) paintBar(); } }), 140); findItems = []; }
-      findItems.slice(0, 4).forEach((f) => out.push({ kind: f.dir ? 'Folder' : 'File', name: f.name, sub: f.path, icon: f.dir ? 'box' : 'copy', run: () => D.extras.openFile(f) }));
-    }
-    const o = L.omni(v, (D.state.st && D.state.st.engine) || 'ddg');
-    if (o) out.push({ kind: 'Web', name: o.search ? 'Search the web for "' + v + '"' : 'Open ' + v, icon: 'link', run: () => (D.browse ? D.browse(o.url) : Desk.open('browser', { arg: o.url })) });
-    // a question, or something to do: Deuce
-    if (D.deuceAsk && D.deuce && D.deuce.cfg().on && v.split(/\s+/).length >= 2 && !/^[:=]/.test(v)) {
-      const ask = { kind: 'Deuce', name: 'Ask Deuce: ' + v, sub: 'Answers from the web, or does it for you', icon: 'die', run: () => D.deuceAsk(v) };
-      if (/\?\s*$/.test(v) || /^(who|what|whats|when|where|why|how|which|remind|remember|turn|start|is|are|can|does|do)\b/i.test(v)) out.unshift(ask); else out.push(ask);
-    }
-    return out;
-  }
-  function paintBar() {
-    const list = barEl.querySelector('.dbar-list');
-    barItems = results(barEl.querySelector('input').value);
-    barSel = Math.min(barSel, Math.max(0, barItems.length - 1));
-    list.innerHTML = '';
-    barItems.forEach((it, i) => {
-      const r = h('<button class="dbar-i' + (i === barSel ? ' on' : '') + '" role="option" aria-selected="' + (i === barSel) + '"><span class="dbar-ico"></span><span class="dbar-t"><b>' + esc(it.name) + '</b>' + (it.sub ? '<small>' + esc(it.sub) + '</small>' : '') + '</span><em>' + esc(it.kind) + '</em></button>');
-      r.querySelector('.dbar-ico').appendChild(it.app ? G.appIconEl(it.app.id, 28) : h('<i class="dbar-g">' + D.glyph(it.icon || 'dots', 2) + '</i>'));
-      r.onclick = () => runItem(it);
-      r.onpointermove = () => { if (barSel !== i) { barSel = i; list.querySelectorAll('.dbar-i').forEach((x, k) => x.classList.toggle('on', k === i)); } };
-      list.appendChild(r);
-    });
-  }
-  function runItem(it) {
-    P.closeBar();
-    if (!it) return;
-    if (it.app) return it.app.suite ? Desk.open('store') : Desk.open(it.app.id);
-    it.run();
-  }
-  P.bar = function (initial) {
-    if (!Desk.on) return;
-    if (barEl) return P.closeBar();
-    closeMenu(); P.closeOverview(); Desk.toggleStart(false);
-    const ae = document.activeElement;
-    barTarget = ae && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !/^(range|checkbox|radio|button)$/i.test(ae.type)) || ae.isContentEditable) ? ae : null;
-    barEl = h('<div class="dbar on" role="dialog" aria-label="Dice Bar"><div class="dbar-box glass"><div class="dbar-in">' + D.glyph('search', 3) + '<input aria-label="Type a command, a sum or an app" placeholder="Apps, settings, 12 × 7, 5 km in miles, timer 10, todo…" autocomplete="off" spellcheck="false"></div><div class="dbar-list" role="listbox"></div></div></div>');
-    D.$('#desk').appendChild(barEl);
-    const input = barEl.querySelector('input');
-    input.value = initial || '';
-    barSel = 0; paintBar();
-    input.oninput = () => { barSel = 0; paintBar(); };
-    input.onkeydown = (e) => {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); barSel = (barSel + (e.key === 'ArrowDown' ? 1 : -1) + barItems.length) % Math.max(1, barItems.length); paintBar(); }
-      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runItem(barItems[barSel]); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); P.closeBar(); }
-    };
-    barEl.addEventListener('pointerdown', (e) => { if (e.target === barEl) P.closeBar(); });
-    setTimeout(() => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }, 20);
-    S.play('open');
-  };
-  P.closeBar = function () { if (barEl) { barEl.remove(); barEl = null; const t = Desk.top(); if (t) Desk.focus(t); } };
+  // (the Dice Bar is Search now, the same on the desktop and DiceTV: js/find.js)
+  P.actions = () => actions().map((a) => ({ name: a.name, words: a.words, icon: a.icon, run: a.run }));
+  P.bar = (initial) => D.find.open(initial || '');
+  P.closeBar = () => { if (D.find) D.find.close(true); };
 
   // ---- clipboard history ----------------------------------------------------------------------------------
   let lastField = null;
@@ -579,7 +493,6 @@
     if (e.altKey && !e.ctrlKey && (k === 'Tab' || k === '`')) { stop(); altStep(e.shiftKey ? -1 : 1); return; }
     if (e.altKey && k === 'F4') { stop(); const t = Desk.top(); if (t) t.close(); return; }
     if (k === 'F3' || (meta && k === 'Tab')) { stop(); P.overview(); return; }
-    if ((e.ctrlKey && k === ' ') || (meta && k === ' ')) { stop(); P.bar(); return; }
     if ((meta || ca) && (k === 'v' || k === 'V')) { stop(); P.clipboard(); return; }
     if ((meta || ca) && (k === 'd' || k === 'D')) { stop(); showDesktop(); return; }
     if (meta && (k === 'e' || k === 'E')) { stop(); Desk.open('files'); return; }
@@ -620,7 +533,6 @@
       if (a === 'a') return D.nav.press();
       return;
     }
-    if (barEl && a === 'b') return P.closeBar();
     return action0.apply(Desk, arguments);
   };
   // build when the desktop first opens

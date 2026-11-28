@@ -6,7 +6,7 @@
   'use strict';
   const D = window.Dice, G = D.G, S = D.S, M = D.M, $ = D.$, esc = D.esc, h = D.h;
   const Desk = D.desk = { on: false, wins: [], z: 10, world: null, last: 0, ws: 0 };
-  const SIZES = { files: [1040, 640], gaming: [1000, 680], browser: [1060, 690], hum: [380, 640], gossip: [900, 620], tidy: [860, 600], hey: [720, 560], magpie: [380, 600], den: [1120, 700], terminal: [740, 470], notes: [780, 520], settings: [960, 640], store: [1080, 700], pigeon: [1000, 680],
+  const SIZES = { files: [1040, 640], gaming: [1000, 680], browser: [1060, 690], hum: [380, 640], gossip: [900, 620], tidy: [860, 600], hey: [720, 560], magpie: [380, 600], den: [1120, 700], terminal: [740, 470], notes: [1060, 660], settings: [960, 640], store: [1080, 700], pigeon: [1000, 680],
     calculator: [330, 500], calendar: [1000, 660], clock: [560, 520], monitor: [760, 540],
     channels: [960, 560], weather: [900, 660], photos: [980, 660], sketch: [920, 640], cloud: [900, 680], code: [1000, 660] };
 
@@ -188,23 +188,42 @@
         if (e.target.closest('button') || e.button === 2) return;
         e.preventDefault();
         head.setPointerCapture(e.pointerId);
-        let sx = e.clientX - this.box.x, sy = e.clientY - this.box.y, moved = false, zone = null;
+        let sx = e.clientX - this.box.x, sy = e.clientY - this.box.y, moved = false, zone = null, bx = 0, by = 0, raf = 0, a = null;
         const x0 = e.clientX, y0 = e.clientY;
-        head.onpointermove = (ev) => {
-          if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return;
-          if (!moved && (this.max || this.snap)) { // pull it out of a snap: back to its own size, under the pointer
-            const cur = this.el.getBoundingClientRect(), f = (x0 - cur.left) / cur.width;
-            this.max = false; this.snap = null; this.box.x = Math.round(x0 - this.box.w * f); this.box.y = Math.round(cur.top);
-            sx = x0 - this.box.x; sy = y0 - this.box.y;
-          }
-          moved = true;
-          const a = Desk.area();
-          this.box.x = Math.max(-this.box.w + 80, Math.min(a.w - 80, ev.clientX - sx)); this.box.y = Math.max(0, Math.min(a.h - 40, ev.clientY - sy));
-          this.place();
-          zone = D.state.snap === false ? null : D.L.edgeZone(ev.clientX, ev.clientY, a);
+        // smooth dragging: the window glides by translate (no layout), once a frame, and settles where you let go
+        const paint = () => {
+          raf = 0;
+          this.el.style.translate = (this.box.x - bx) + 'px ' + (this.box.y - by) + 'px';
           Desk.preview(zone);
         };
-        head.onpointerup = () => { head.onpointermove = null; Desk.preview(null); if (moved && zone) this.snapTo(zone); };
+        head.onpointermove = (ev) => {
+          if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return;
+          if (!moved) {
+            if (this.max || this.snap) { // pull it out of a snap: back to its own size, under the pointer
+              const cur = this.el.getBoundingClientRect(), f = (x0 - cur.left) / cur.width;
+              this.max = false; this.snap = null; this.box.x = Math.round(x0 - this.box.w * f); this.box.y = Math.round(cur.top);
+              sx = x0 - this.box.x; sy = y0 - this.box.y;
+              this.place();
+            }
+            bx = this.box.x; by = this.box.y; a = Desk.area();
+            this.el.classList.add('dragging');
+          }
+          moved = true;
+          this.box.x = Math.max(-this.box.w + 80, Math.min(a.w - 80, ev.clientX - sx)); this.box.y = Math.max(0, Math.min(a.h - 40, ev.clientY - sy));
+          zone = D.state.snap === false ? null : D.L.edgeZone(ev.clientX, ev.clientY, a);
+          if (!raf) raf = requestAnimationFrame(paint);
+        };
+        head.onpointerup = () => {
+          head.onpointermove = null;
+          if (raf) cancelAnimationFrame(raf);
+          raf = 0;
+          Desk.preview(null);
+          if (!moved) return;
+          this.el.style.translate = '';
+          this.el.classList.remove('dragging');
+          this.place();
+          if (zone) this.snapTo(zone);
+        };
       });
       head.addEventListener('contextmenu', (e) => { e.preventDefault(); if (Desk.winMenu) Desk.winMenu(this, e.clientX, e.clientY); });
       head.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) this.toggleMax(); });
@@ -213,8 +232,9 @@
         e.preventDefault(); e.stopPropagation();
         grip.setPointerCapture(e.pointerId);
         const sx = e.clientX, sy = e.clientY, w0 = this.box.w, h0 = this.box.h;
-        grip.onpointermove = (ev) => { this.box.w = Math.max(320, w0 + ev.clientX - sx); this.box.h = Math.max(220, h0 + ev.clientY - sy); this.place(); };
-        grip.onpointerup = () => { grip.onpointermove = null; };
+        let raf = 0;
+        grip.onpointermove = (ev) => { this.box.w = Math.max(320, w0 + ev.clientX - sx); this.box.h = Math.max(220, h0 + ev.clientY - sy); if (!raf) raf = requestAnimationFrame(() => { raf = 0; this.place(); }); };
+        grip.onpointerup = () => { grip.onpointermove = null; if (raf) { cancelAnimationFrame(raf); raf = 0; this.place(); } };
       });
       this.el.querySelector('.wclose').onclick = () => this.close();
       this.el.querySelector('.wmax').onclick = () => this.toggleMax();
@@ -263,7 +283,7 @@
     if (id.startsWith('web:')) return D.launch(id);
     if (!app || (!D.apps[id] && !id.startsWith('web:'))) { if (app && app.suite) return Desk.open('store'); return; }
     // music, settings and the store: one window each
-    const one = ['hum', 'settings', 'store', 'gossip', 'magpie', 'tidy'].includes(id) || id.startsWith('web:');
+    const one = ['hum', 'settings', 'store', 'gossip', 'magpie', 'tidy', 'calendar', 'notes'].includes(id) || id.startsWith('web:');
     const have = one && Desk.wins.find((w) => w.id === id);
     if (have) { Desk.focus(have); if (opts.arg) D.emit(id + ':go', opts.arg); return; }
     const w = new Win(id, app, opts);
@@ -316,7 +336,7 @@
     if (a === 'menu') return Desk.toggleStart();
     if (a === 'quick') return D.qam.open();
     if (a === 'b' && !root.querySelector('.start').hidden) return Desk.toggleStart(false);
-    if (a === 'search') return Desk.toggleStart(true);
+    if (a === 'search') return D.find.open();
   };
   // the wallpaper: the world you picked, as a calm moving landscape with nobody in it
   Desk.frame = function (now) {
@@ -330,7 +350,11 @@
       Desk.last = 0;
     }
     const fps = D.state.fps || 60;
-    if (now - Desk.last < 1000 / Math.min(fps, D.state.looks === 'traced' ? 30 : 20)) { for (const w of Desk.wins) if (!w.min && w.inst.frame) w.inst.frame(now); return; }
+    // a window filling the screen hides the world: it rests (the last picture stays for the glass to blur).
+    // While you type or drag, it moves gently (6 times a second), so what you're doing gets the computer's attention.
+    const covered = Desk.wins.some((w) => w.max && !w.min && w.ws === Desk.ws);
+    const rate = covered && Desk.last ? 0 : D.busy && D.busy() ? 6 : Math.min(fps, D.state.looks === 'traced' ? 30 : 20);
+    if (!rate || now - Desk.last < 1000 / rate) { for (const w of Desk.wins) if (!w.min && w.inst.frame) w.inst.frame(now); return; }
     Desk.last = now;
     Desk.world.draw(wg, now / 1000, D.reduced());
     for (const w of Desk.wins) if (!w.min && w.inst.frame) w.inst.frame(now);

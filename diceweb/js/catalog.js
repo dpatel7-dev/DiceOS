@@ -1,7 +1,7 @@
 // Everything DiceWeb knows about: its own apps, the apps for your computer,
 // and the friends (the mascots). The suite list matches the website's.
 window.CATALOG = {
-  version: '2.6.0',
+  version: '2.7.0',
   site: 'https://djp7.pythonanywhere.com',
 
   // Cubby: DiceWeb's own mascot, a die with feet.
@@ -44,18 +44,18 @@ window.CATALOG = {
       line: 'Remembers what you copy, in a strip of glass at the side. Pin things, name them, change them as you paste. Super + V.', words: 'clipboard copy paste history magpie' },
     { id: 'den', name: 'den', kind: 'app', c: '#f0843c', who: 'den', land: 'forest', os: true, blurb: 'A friendly code editor for learning',
       line: 'Write and run code with Ember the fox beside you: files, tabs, colours, a console, examples to start from, and help in plain words.', words: 'code editor learn programming ide python javascript html den' },
-    { id: 'terminal', name: 'Terminal', kind: 'app', c: '#8fd16a', who: null, land: 'screen', blurb: 'A pretend command line to play with',
-      line: 'A command line that lives in your browser, with its own pretend disk. Type help to start.', words: 'shell command line console cli bash' },
-    { id: 'notes', name: 'Notes', kind: 'app', c: '#e8913a', who: null, land: 'paper', blurb: 'Write things down',
-      line: 'Quick notes, saved as you type. They are files in Terminal too.', words: 'write text notepad memo' },
+    { id: 'terminal', name: 'Terminal', kind: 'app', c: '#8fd16a', who: null, land: 'screen', blurb: 'Tabs, panes and a shell that completes for you',
+      line: 'Tabs and panes side by side, completion lists, history you can search, and colour themes. A real shell on DiceOS; in a browser, its own with pipes, grep and find.', words: 'shell command line console cli bash tabs split' },
+    { id: 'notes', name: 'Notes', kind: 'app', c: '#e8913a', who: null, land: 'paper', blurb: 'Notebooks, checklists and links between notes',
+      line: 'Notebooks, checklists you tick, headings and links, [[one note to another]], #tags and search. Saved as you type, as files you can open anywhere.', words: 'write text notepad memo markdown checklist list notebook tags' },
     { id: 'files', name: 'Files', kind: 'app', c: '#5aa9e6', who: 'tidy', land: 'autumn', blurb: 'Your folders and files',
       line: 'Your folders and files. On a computer running DiceOS, your real ones, and any USB stick you plug in.', words: 'folders documents finder explorer usb' },
     { id: 'browser', name: 'SereneTab', kind: 'app', c: '#3d86d6', who: 'scout', land: 'mountains', blurb: 'The web, with a calm new tab',
       line: 'A web browser with your tabs down the side, so lots of them fit, and a new tab page with a city skyline under its real sky, the weather, your shortcuts and pages saved for later.', words: 'browser web internet chrome website serenetab new tab search home assistant read later reading list' },
     { id: 'calculator', name: 'Calculator', kind: 'app', c: '#5d6b8a', who: null, land: 'gears', blurb: 'Work out sums',
       line: 'Type a sum or press the keys. It keeps your last few answers.', words: 'calc maths math sum add numbers' },
-    { id: 'calendar', name: 'Axiom', kind: 'app', c: '#d4a857', who: null, land: 'paper', blurb: 'A calm planner for school',
-      line: 'Classes, tasks by class, a calendar with a dot for each class, and notes. Today sorts out what\'s overdue and what\'s due.', words: 'axiom planner calendar homework tasks classes school notes reminders date schedule' },
+    { id: 'calendar', name: 'Axiom', kind: 'app', c: '#d4a857', who: null, land: 'paper', blurb: 'A calm planner, with a real calendar',
+      line: 'Classes and tasks, and a calendar with day, week and month: events that repeat, reminders, typing it as you\'d say it, and calendars from .ics files or webcal links.', words: 'axiom planner calendar homework tasks classes school notes reminders date schedule' },
     { id: 'clock', name: 'Clock', kind: 'app', c: '#2bc4b2', who: null, land: 'hills', blurb: 'World clocks, a timer and a stopwatch',
       line: 'The time here and in other cities, a timer that rings, and a stopwatch with laps.', words: 'time timer stopwatch alarm world cities' },
     { id: 'channels', name: 'Channels', kind: 'app', c: '#e0753a', who: null, land: 'screen', blurb: 'A fireplace, an aquarium and more, live',

@@ -212,6 +212,8 @@
     phase('think');
     let it;
     const ctx = { inputs: Object.values(D.state.inputNames || {}) };
+    // the apps that are really here, by name ("open serenetab", "open hum")
+    if (B.learnApps) B.learnApps(D.all().filter((a) => !a.suite || a.os).map((a) => ({ id: a.id, name: a.name, also: (a.id === 'browser' ? ['browser', 'web browser', 'internet', 'the internet', 'web'] : []).concat(a.id === 'calendar' ? ['calendar', 'planner'] : [], a.id === 'hum' ? ['music', 'songs'] : []) })));
     try { it = B.understand(text, new Date(), ctx); } catch (e) { it = { kind: 'unknown', q: text }; }
     // two or more things at once, each one Deuce knows: do them in turn
     if (['unknown', 'ask', 'web'].includes(it.kind) && B.split) {
@@ -252,6 +254,53 @@
   };
   const dur = (ms) => { const m = Math.round(ms / 60000); if (ms < 60000) return Math.round(ms / 1000) + ' seconds'; if (m < 60) return m + (m === 1 ? ' minute' : ' minutes'); const hh = Math.floor(m / 60), mm = m % 60; return hh + (hh === 1 ? ' hour' : ' hours') + (mm ? ' and ' + mm + ' minutes' : ''); };
   const APP_IDS = { calc: 'calculator' };
+
+  // jokes for "tell me a joke" (Deuce's own, and a few old favourites everyone knows)
+  const JOKES = [
+    'Why are dice so relaxed? They just roll with it.',
+    'I told the computer I needed a break. It said, "No problem, I\'ll go to sleep."',
+    'Why was the maths book sad? It had too many problems.',
+    'What\'s a computer\'s favourite snack? Microchips.',
+    'Why did the calendar get so many compliments? It had a lot of dates.',
+    'Why don\'t keyboards ever sleep? They\'ve got two shifts.',
+    'What do you call a die that never wants to play? A shy six.',
+    'Why did the scarecrow win an award? He was outstanding in his field.',
+    'Why did the bicycle fall over? It was two tired.',
+    'I tried to catch some fog this morning. I mist.',
+    'What do you call a fish with no eyes? A fsh.',
+    'Why did the music teacher need a ladder? To reach the high notes.',
+  ];
+  // "today", "tomorrow", "this week", "friday" → the days to look at
+  function dayRange(word) {
+    const L = D.L, now = new Date(), t = L.dayKey(now), w = String(word || 'today').replace(/^(on|this) /, '');
+    const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    if (/^(today|tonight)$/.test(word || 'today')) return { from: t, to: t, words: 'today', days: 1 };
+    if (word === 'tomorrow') { const k = L.addDays(t, 1); return { from: k, to: k, words: 'tomorrow', days: 1 }; }
+    // late in the week (Friday, Saturday), "this week" means the coming seven days
+    if (word === 'this week') { const left = 6 - now.getDay(); return left < 2 ? { from: t, to: L.addDays(t, 6), words: 'in the next 7 days', days: 7 } : { from: t, to: L.addDays(t, left), words: 'this week', days: 7 }; }
+    if (word === 'next week') { const mon = L.addDays(t, 8 - (now.getDay() || 7)); return { from: mon, to: L.addDays(mon, 6), words: 'next week', days: 7 }; }
+    if (/weekend/.test(word)) { const sat = L.addDays(t, (6 - now.getDay() + 7) % 7); return { from: sat, to: L.addDays(sat, 1), words: 'this weekend', days: 2 }; }
+    const i = names.indexOf(w.replace(/^next /, ''));
+    if (i >= 0) { let d = (i - now.getDay() + 7) % 7; if (/^next /.test(w) && d < 7) d += d === 0 ? 7 : 0; const k = L.addDays(t, d); return { from: k, to: k, words: 'on ' + names[i].charAt(0).toUpperCase() + names[i].slice(1), days: 1 }; }
+    return { from: t, to: t, words: 'today', days: 1 };
+  }
+  function agendaWhen(x, withDay) {
+    const day = dayWords(x.start);
+    if (x.allDay) return withDay !== false ? day + ', all day' : 'All day';
+    return (withDay !== false ? day + ' ' : '') + timeWords(x.start) + (x.end ? ' to ' + timeWords(x.end) : '');
+  }
+  // what a word means: the Free Dictionary API (it lets web pages ask it); on DiceOS, through Dice if it must
+  DU.define = async function (word) {
+    const url = 'https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(String(word).toLowerCase().trim());
+    let j = null;
+    try { const r = await fetch(url); if (r.ok) j = await r.json(); } catch (e) { /* the browser couldn't reach it */ }
+    if (!j && D.sys && !D.sys.info.emulated) { const r = await D.sys.get('/api/lookup?url=' + encodeURIComponent(url)); if (r && r.ok) j = r.data; }
+    const e = Array.isArray(j) && j[0];
+    if (!e || !Array.isArray(e.meanings)) return null;
+    const senses = [];
+    e.meanings.forEach((m) => (m.definitions || []).slice(0, 2).forEach((d) => senses.push({ pos: m.partOfSpeech || '', text: d.definition })));
+    return senses.length ? { word: e.word, phonetic: e.phonetic || '', senses } : null;
+  };
 
   const DO = {
     none: () => typeIt('I didn\'t hear anything. Try again, or type it.'),
@@ -415,6 +464,84 @@
       later(() => { DU.hide(); D.watch.open(id); }, 700);
     },
     music: () => { M.play('radio', 0); done('Here\'s Dice Radio.'); },
+    // ---- a little conversation, chance, your calendar, lists and words (these work anywhere, no brain needed) ----
+    chat: (it) => {
+      const name = D.state.name && D.state.name !== 'player' ? D.state.name : '', hr = new Date().getHours();
+      const hi = (hr < 5 ? 'Hi' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' + name : '');
+      const lines = {
+        hello: [hi + '. What can I do for you?', hi + '! Ask me something, or tell me what to do.'],
+        morning: [hi + '. Say "good morning" for your day at a glance.'],
+        thanks: ['You\'re welcome.', 'Any time.', 'Happy to help.', 'No problem.'],
+        how: ['I\'m good, thanks for asking. What can I do for you?', 'All my pips are in order. What do you need?', 'Doing well. What are we up to?'],
+        who: ['I\'m Deuce, the helper built into ' + D.brand + ', named after the two on a die. I can open apps, set timers and reminders, add things to your calendar and lists, answer questions, and change settings for you.'],
+        joke: JOKES,
+        bye: ['Bye' + (name ? ', ' + name : '') + '!', 'See you later.', 'I\'m here when you need me.'],
+        nice: ['Thanks!', 'Glad I could help.', 'That\'s kind of you.'],
+        sorry: ['Sorry about that. Try saying it another way and I\'ll have another go.', 'My mistake. Could you say it differently?'],
+      };
+      const list = lines[it.say] || lines.hello;
+      let text = list[Math.floor(Math.random() * list.length)];
+      if (it.say === 'joke') { const fresh = list.filter((j) => j !== DU.lastJoke); text = fresh[Math.floor(Math.random() * fresh.length)]; DU.lastJoke = text; }
+      if (it.say === 'bye' || it.say === 'thanks' || it.say === 'nice') return done(text);
+      if (it.say === 'hello' || it.say === 'how' || it.say === 'who') return say(text, card('', '', [{ label: 'What can you do?', icon: 'help', go: true, run: () => DO.help() }]));
+      return say(text, it.say === 'joke' ? card('', '', [{ label: 'Another one', icon: 'spark', go: true, run: () => DU.ask('tell me another joke') }]) : null);
+    },
+    coin: () => { S.play('rattle'); const h1 = Math.random() < 0.5; return say(h1 ? 'Heads.' : 'Tails.', card('', '', [{ label: 'Flip again', icon: 'loop', go: true, run: () => DO.coin() }])); },
+    dice: (it) => {
+      S.play('rattle');
+      const rolls = Array.from({ length: it.n }, () => 1 + Math.floor(Math.random() * it.sides)), sum = rolls.reduce((a, b) => a + b, 0);
+      const what = it.n === 1 ? 'You rolled a ' + rolls[0] + (it.sides !== 6 ? ' (out of ' + it.sides + ')' : '') + '.' : 'You rolled ' + rolls.slice(0, -1).join(', ') + ' and ' + rolls[rolls.length - 1] + ': ' + sum + ' in all.';
+      return say(what, card('', '', [{ label: 'Roll again', icon: 'die', go: true, run: () => DO.dice(it) }]));
+    },
+    number: (it) => {
+      const lo = Math.ceil(it.lo), hi = Math.floor(it.hi), n = lo + Math.floor(Math.random() * (hi - lo + 1));
+      return say(String(n) + '.', card('', 'Between ' + lo + ' and ' + hi, [{ label: 'Another', icon: 'loop', go: true, run: () => DO.number(it) }]));
+    },
+    agenda: (it) => {
+      const AX = D.axiom, open = { label: 'Open Axiom', icon: 'chart', go: true, run: () => { DU.hide(); D.launch('calendar', { arg: 'calendar' }); } };
+      if (!AX || !AX.agenda) return say('Your calendar is in Axiom.', card('', '', [open]));
+      if (it.next) {
+        const n = AX.next();
+        if (!n) return say('Nothing coming up on your calendar.', card('', '', [open]));
+        return say('Next: ' + n.title + ', ' + agendaWhen(n) + (n.where ? ', at ' + n.where : '') + '.', card(n.title, agendaWhen(n), [open]));
+      }
+      const span = dayRange(it.day), items = AX.agenda(span.from, span.to);
+      if (!items.length) return say('Nothing on your calendar ' + span.words + '.', card('', '', [open, { label: 'Add something', icon: 'plus', run: () => { DU.hide(); D.launch('calendar', { arg: 'new' }); } }]));
+      const box = h('<ul class="du-agenda"></ul>');
+      items.slice(0, 6).forEach((x) => { const li = h('<li><i></i><b></b><span></span></li>'); li.querySelector('i').style.background = x.color || '#4b7bec'; li.querySelector('b').textContent = x.title; li.querySelector('span').textContent = agendaWhen(x, span.days > 1); box.appendChild(li); });
+      const first = items.slice(0, 3).map((x) => x.title + (x.allDay ? '' : ' at ' + timeWords(x.start))).join(', ');
+      return say((span.words === 'today' ? 'Today' : span.words.charAt(0).toUpperCase() + span.words.slice(1)) + ' you have ' + items.length + ' thing' + (items.length === 1 ? '' : 's') + ': ' + first + (items.length > 3 ? ', and more' : '') + '.', card('', '', [open], box));
+    },
+    event: (it) => {
+      const AX = D.axiom;
+      if (!AX || !AX.quickAdd) return say('Adding to your calendar is in Axiom.', card('', '', [{ label: 'Open Axiom', icon: 'chart', go: true, run: () => { DU.hide(); D.launch('calendar', { arg: 'new' }); } }]));
+      const r = AX.quickAdd(it.what || it.said);
+      if (!r || !r.ok) return say('I couldn\'t tell when that is. Try "add dentist on Friday at 3 PM to my calendar".');
+      return say('Added to your calendar: ' + r.text + '.', card(r.ev.title, r.text, [{ label: 'OK', go: true, run: () => DU.hide() }, { label: 'Undo', icon: 'loop', run: () => { AX.remove(r.ev.id); done('Taken off your calendar.'); } }, { label: 'Open Axiom', icon: 'chart', run: () => { DU.hide(); D.launch('calendar', { arg: 'event:' + r.ev.id }); } }]));
+    },
+    list: (it) => {
+      const N = D.notesApi;
+      if (!N) return say('Lists live in Notes.');
+      if (it.read) {
+        const items = N.readList(it.list);
+        if (!items) return say('You don\'t have a ' + it.list.toLowerCase() + ' yet. Say "add milk to my ' + it.list.toLowerCase() + '".');
+        const left = items.filter((x) => !x.done);
+        return say(left.length ? 'On your ' + it.list.toLowerCase() + ': ' + left.slice(0, 8).map((x) => x.text).join(', ') + (left.length > 8 ? ', and ' + (left.length - 8) + ' more' : '') + '.' : 'Everything on your ' + it.list.toLowerCase() + ' is ticked off.',
+          card('', '', [{ label: 'Open it', icon: 'copy', go: true, run: () => { DU.hide(); N.open(it.list); } }]));
+      }
+      N.addToList(it.list, it.item);
+      return say('Added ' + it.item + ' to your ' + it.list.toLowerCase() + '.', card('', '', [{ label: 'OK', go: true, run: () => DU.hide() }, { label: 'See the list', icon: 'copy', run: () => { DU.hide(); N.open(it.list); } }]));
+    },
+    define: async (it) => {
+      status('Looking up "' + it.word + '"…');
+      const d = await DU.define(it.word);
+      if (!d) return DO.ask({ q: 'what is ' + it.word, text: it.text });
+      const box = h('<div class="du-def"></div>');
+      d.senses.slice(0, 3).forEach((s) => { const p = h('<p><i></i> <span></span></p>'); p.querySelector('i').textContent = s.pos; p.querySelector('span').textContent = s.text; box.appendChild(p); });
+      return say(it.word.charAt(0).toUpperCase() + it.word.slice(1) + (d.senses[0].pos ? ' (' + d.senses[0].pos + ')' : '') + ': ' + d.senses[0].text, card(d.word + (d.phonetic ? '  ' + d.phonetic : ''), 'From Wiktionary, by way of the Free Dictionary API', [{ label: 'OK', go: true, run: () => DU.hide() }], box));
+    },
+    dicemenu: () => { DU.hide(); if (D.desk && D.desk.on && D.dicemenu) D.dicemenu.open(); else D.menu.open(); },
+    find: (it) => { DU.hide(); if (D.find) D.find.open(it.q); else D.search.open(); },
     files: (it) => { DU.hide(); D.launch('files', { arg: 'find:' + it.q }); },
     // ---- reminders, the Notebook, notes ----
     remind: (it) => {
@@ -563,7 +690,7 @@
       const q = it.q || it.text || '';
       say('I\'m not sure what "' + q + '" means.', card('', '', [
         { label: 'Search YouTube for it', icon: 'search', go: true, run: () => { DU.hide(); D.watch.find('youtube', q); } },
-        { label: 'Search Dice', icon: 'search', run: () => { DU.hide(); D.search.open(); setTimeout(() => { const s = D.$('#sq'); if (s) { s.value = q; D.search.run(q); } }, 60); } },
+        { label: 'Search Dice', icon: 'search', run: () => { DU.hide(); D.find.open(q); } },
         { label: 'What can you do?', icon: 'help', run: () => DO.help() }]));
     },
   };
@@ -671,8 +798,12 @@
       const s = await (await fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch=' + encodeURIComponent(q))).json();
       const hits = (s.query && s.query.search) || [];
       const sums = await Promise.all(hits.map((x) => fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(x.title.replace(/ /g, '_'))).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
-      const src = sums.filter((x) => x && x.extract && x.type !== 'disambiguation').map((x, i) => ({ n: i + 1, title: x.title + ' - Wikipedia', url: (x.content_urls && x.content_urls.desktop && x.content_urls.desktop.page) || 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title), site: 'en.wikipedia.org', text: x.extract }));
-      if (!src.length) return { ok: false, error: 'I couldn\'t find that. Try saying it another way, or search the web.' };
+      // only pages that are about what was asked (a question that's really chat shouldn't get a random article)
+      const STOP = /^(who|what|whats|when|where|why|how|which|is|are|was|were|do|does|did|can|could|should|will|would|the|a|an|of|in|on|for|to|and|or|it|its|this|that|me|my|you|your|i|tell|about|explain|define|mean|means|there|be|been)$/;
+      const keys = B.clean(q).split(' ').filter((w) => w.length > 2 && !STOP.test(w));
+      const about = (x) => !keys.length || keys.some((k) => (x.title + ' ' + x.extract.slice(0, 300)).toLowerCase().includes(k.replace(/s$/, '')));
+      const src = sums.filter((x) => x && x.extract && x.type !== 'disambiguation' && about(x)).map((x, i) => ({ n: i + 1, title: x.title + ' - Wikipedia', url: (x.content_urls && x.content_urls.desktop && x.content_urls.desktop.page) || 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title), site: 'en.wikipedia.org', text: x.extract }));
+      if (!src.length) return { ok: false, error: 'I don\'t know that one. Try saying it another way, or search the web for it.' };
       const out = (answer, ai) => ({ ok: true, answer, ai, sources: src.map((x) => ({ n: x.n, title: x.title, url: x.url, site: x.site })) });
       const c = DU.aiHere(), P = c && DU.AI_WEB[c.provider];
       if (P && c.key) {
