@@ -6,7 +6,7 @@
   'use strict';
   const D = window.Dice, G = D.G, S = D.S, M = D.M, $ = D.$, esc = D.esc, h = D.h;
   const Desk = D.desk = { on: false, wins: [], z: 10, world: null, last: 0, ws: 0 };
-  const SIZES = { files: [1040, 640], gaming: [1000, 680], browser: [1060, 690], hum: [380, 640], gossip: [900, 620], tidy: [860, 600], hey: [720, 560], magpie: [380, 600], den: [1120, 700], terminal: [740, 470], notes: [1060, 660], settings: [960, 640], store: [1080, 700], pigeon: [1000, 680],
+  const SIZES = { files: [1040, 640], dicelink: [780, 760], inputs: [940, 660], gaming: [1000, 680], browser: [1060, 690], hum: [380, 640], gossip: [900, 620], tidy: [860, 600], hey: [720, 560], magpie: [1180, 820], den: [1120, 700], terminal: [740, 470], notes: [1060, 660], settings: [960, 640], store: [1080, 700], pigeon: [1000, 680],
     calculator: [330, 500], calendar: [1000, 660], clock: [560, 520], monitor: [760, 540],
     channels: [960, 560], weather: [900, 660], photos: [980, 660], sketch: [920, 640], cloud: [900, 680], code: [1000, 660] };
 

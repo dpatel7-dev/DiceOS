@@ -19,6 +19,7 @@
     upload: (path, blob, more) => call('POST', '/api/file?path=' + encodeURIComponent(path) + (more ? '&' + new URLSearchParams(more).toString() : ''), blob, true),
     blob: (path) => fetch('/api/file?path=' + encodeURIComponent(path), { headers: { 'X-Dice': info.token } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('Couldn\'t open it')))),
     termUrl: (cols, rows) => 'ws://' + location.host + '/api/term?token=' + encodeURIComponent(info.token) + '&cols=' + cols + '&rows=' + rows,
+    linkUrl: () => 'ws://' + location.host + '/api/link/input?token=' + encodeURIComponent(info.token),
     open: (url, o) => call('POST', '/api/open', { url, app: !!(o && o.app), full: !!(o && o.full), name: (o && o.name) || '' }).then((r) => {
       if (r.ok) D.toast({ icon: o && o.full ? 'tv' : 'link', c: '#7c9cff', title: o && o.name ? 'Opening ' + o.name : 'Opening in the browser', text: 'Home on the remote (or Super + Esc) comes back to DiceOS.' });
       else D.toast({ icon: 'link', c: '#96969f', title: 'Couldn\'t open it', text: r.error || '' });

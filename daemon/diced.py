@@ -3272,21 +3272,25 @@ class Handler(BaseHTTPRequestHandler):
         with open(real, 'rb') as f:
             data = f.read()
         ctype = mimetypes.guess_type(real)[0] or 'application/octet-stream'
-        if real.endswith('index.html') and serene:
+        top = real == os.path.join(web, 'index.html')  # DiceWeb itself (not an app's page inside it, like suite/hum/)
+        if top and serene:
             # a browser window's new tab: SereneTab on its own, with no way into the rest of DiceOS
             s = load_settings(self.server.settings_path)
             st = s.get('serene') if isinstance(s.get('serene'), dict) else {}
             tag = '<script>window.DICE_SERENE=%s;</script>' % json.dumps({'serene': st, 'name': s.get('name') or '', 'looks': s.get('looks') or '',
                                                                            'version': VERSION}).replace('</', '<\\/')
             data = data.replace(b'<head>', b'<head>' + tag.encode(), 1)
-        elif real.endswith('index.html'):
+        elif top:
             settings = public_settings(self.server.settings_path)
             tag = '<script>window.DICE_SYS=%s;</script>' % json.dumps({'token': TOKEN, 'version': VERSION, 'settings': settings,
                                                                         'user': desktop_user(), 'host': socket.gethostname()}).replace('</', '<\\/')
             data = data.replace(b'<head>', b'<head>' + tag.encode(), 1)
         if ctype.startswith('text/') or ctype in ('application/javascript', 'application/json'):
             ctype += '; charset=utf-8'
-        self.send(200, data, ctype, {'Content-Security-Policy': "frame-ancestors 'none'"})
+        # No other site may show DiceOS in a frame. The terminal apps' own pages (suite/: hum's panel, magpie,
+        # den) are shown in frames by DiceWeb itself, so they may be framed by this same origin only.
+        inside = real.startswith(os.path.join(web, 'suite') + os.sep)
+        self.send(200, data, ctype, {'Content-Security-Policy': "frame-ancestors 'self'" if inside else "frame-ancestors 'none'"})
 
     def api_get(self, path, q):
         sysm, files = self.server.system, Files(desktop_user())

@@ -93,6 +93,16 @@
     ],
   };
 
+  // Bumble, from hum (12 by 9 dots)
+  MB.bee = function (cv) {
+    if (!cv) return;
+    const rows = ['............', '...ww.ww....', '...wWwWw..a.', '..YYKYYKkka.', '.yYYKYYKkEk.', 'KyYYKYYKkkk.', '..yyKyyKkk..', '....l.l.....', '............'];
+    const night = D.night && D.night();
+    const ink = { Y: '#f5c431', y: '#d99e17', K: night ? '#4a4038' : '#2b2520', k: night ? '#5c5046' : '#3d342c', E: '#ffffff', W: '#eef6fc', w: '#a9c7df', a: night ? '#d8d0c4' : '#2b2520', l: night ? '#d8d0c4' : '#2b2520' };
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, 12, 9);
+    rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ink[ch]) { g.fillStyle = ink[ch]; g.fillRect(x, y, 1, 1); } }));
+  };
   function build() {
     const desk = D.$('#desk');
     if (!desk || MB.el) return;
@@ -101,6 +111,7 @@
       '<button class="mb-app" data-m="app"><b></b></button>' +
       ['File', 'Edit', 'View', 'Window', 'Help'].map((m) => '<button class="mb-m" data-m="' + m + '">' + m + '</button>').join('') +
       '</span><span class="mb-r">' +
+        '<button class="mb-hum" aria-label="hum (Ctrl + Alt + M)" title="hum"><canvas width="12" height="9" aria-hidden="true"></canvas></button>' +
         '<button class="mb-music" hidden aria-label="Now playing"><span class="eqmini"><i></i><i></i><i></i></span><span class="mb-np"></span></button>' +
         '<button class="mb-shield" aria-label="Shield" title="Shield">' + MB.shieldSvg(true) + '</button>' +
         '<button class="mb-wifi" aria-label="Wi-Fi" title="Wi-Fi"></button>' +
@@ -125,6 +136,9 @@
     MB.el.querySelector('.mb-cc').onclick = () => (D.qam.isOpen() ? D.qam.close() : D.qam.open('quick'));
     MB.el.querySelector('.mb-clock').onclick = () => Desk.open('calendar');
     MB.el.querySelector('.mb-music').onclick = () => Desk.open('hum');
+    // hum's bee, like the one in a Mac's menu bar: it opens and closes hum
+    MB.el.querySelector('.mb-hum').onclick = () => (D.hum && D.hum.toggle ? D.hum.toggle() : Desk.open('hum'));
+    MB.bee(MB.el.querySelector('.mb-hum canvas'));
     if (D.deuce && D.deuce.orbSvg) MB.el.querySelector('.mb-deuce').innerHTML = D.deuce.orbSvg(22);
     else MB.el.querySelector('.mb-deuce').innerHTML = D.glyph('spark', 2);
     MB.paint();

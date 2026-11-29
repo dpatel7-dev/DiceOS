@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.0
+
+- DiceWeb 2.8.0: DiceLink (use this PC from your laptop, anywhere), Inputs as its own app, the terminal apps as the real ones (hum, magpie, den, tidy, hey; gossip as it looks in a terminal), and a much more capable Terminal.
+- diced: `/api/link` (the network card, turning Wake-on-LAN on, waking another PC on the network) and `/api/link/input`, a WebSocket that turns the laptop's keys and mouse into a virtual keyboard and mouse (uinput) while DiceLink is on and someone is connected. uinput is loaded at start, and ethtool is installed for Wake-on-LAN.
+- Chromium may share the desktop for DiceLink without a button press, and only for DiceWeb's own page.
+
 ## 2.7.0
 
 - DiceWeb 2.7.0: Axiom's calendar rebuilt (Day, Week, Month and List, repeating events, reminders, plain-words adding, .ics files in and out, subscribing to webcal links), Notes rebuilt (notebooks, Markdown, checklists, links between notes, tags, search), one Search for everything on Ctrl+Space, Terminal with tabs, panes, completion lists and history search, Deuce that does much more without its brain, and smoother typing and dragging.

@@ -832,6 +832,7 @@
     if (D.find && D.find.isOpen() && !$('#osk.open') && !$('#dialog.open') && D.find.action(a)) return;
     if (D.wall && D.wall.on && D.wall.action(a)) return;
     if (D.desk.on) return D.desk.action(a);
+    if (D.hum && D.hum.isOpen && D.hum.isOpen() && !$('#dialog.open') && !Menu.isOpen() && !Qam.isOpen() && D.hum.action(a)) return;
     if ($('#dialog.open')) {
       if (a === 'b') { Dialog.cancel(); S.play('back'); return; }
       if (a === 'a') return Nav.press();

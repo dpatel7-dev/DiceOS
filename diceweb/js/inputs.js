@@ -133,25 +133,33 @@
     if (r.ok === 'clear' || (r.ok === true && !r.value.trim())) delete names()[keyOf(t)];
     else if (r.ok === true) names()[keyOf(t)] = r.value.trim().slice(0, 30);
     else return;
-    D.save(); I.open(true);
+    D.save(); I.again(true);
   }
+  // the panel over everything (the remote's Inputs button, Quick access), or the Inputs app's window
+  const BOX = '<h2>Inputs</h2><p class="muted in-lead"></p><div class="in-body"></div><p class="in-foot muted"></p>';
   I.open = async function (again) {
-    if (!panel) { panel = h('<div id="inputs" class="inputs" aria-label="Inputs"><div class="in-box glass"><h2>Inputs</h2><p class="muted in-lead"></p><div class="in-body"></div><p class="in-foot muted"></p></div></div>'); document.body.appendChild(panel); panel.addEventListener('pointerdown', (e) => { if (e.target === panel) I.close(); }); }
+    if (!panel) { panel = h('<div id="inputs" class="inputs" aria-label="Inputs"><div class="in-box glass">' + BOX + '</div></div>'); document.body.appendChild(panel); panel.addEventListener('pointerdown', (e) => { if (e.target === panel) I.close(); }); }
     if (!I.isOpen()) { I.prev = D.nav.el; S.play('open'); }
     panel.classList.add('on', 'navtrap');
-    const body = panel.querySelector('.in-body'), foot = panel.querySelector('.in-foot'), lead = panel.querySelector('.in-lead');
+    return fill(panel.querySelector('.in-box'), again, { close: () => I.close(), shown: () => I.isOpen() });
+  };
+  let lastFill = null;
+  I.again = (how) => (lastFill && lastFill.box.isConnected ? fill(lastFill.box, how || true, lastFill.o) : I.open(how || true));
+  async function fill(box, again, o) {
+    lastFill = { box, o };
+    const body = box.querySelector('.in-body'), foot = box.querySelector('.in-foot'), lead = box.querySelector('.in-lead');
     lead.innerHTML = 'Everything DiceOS can switch to. Pick one to show it; ' + D.btn('home') + ' comes back. ' + D.btn('x') + ' gives one a name. ';
     if (I.guide) { const how = h('<button class="b small in-how" data-nav data-key="in:how">' + D.glyph('help', 2) + 'Set it up, step by step</button>'); how.onclick = () => I.guide(); lead.appendChild(how); }
     if (!again) body.innerHTML = '<p class="muted">Asking what\'s plugged in…</p>';
     const L = await I.list(again === 'fresh');
-    if (!I.isOpen()) return;
+    if (!o.shown()) return;
     body.replaceChildren();
     const grid = (title) => { const s = h('<section class="in-sec">' + (title ? '<h3></h3>' : '') + '<div class="in-grid" data-row></div></section>'); if (title) s.querySelector('h3').textContent = title; body.appendChild(s); return s.querySelector('.in-grid'); };
     let first = null;
     // the TV, over HDMI-CEC
     if (L.cec.ok) {
       const g = grid(L.screens.length ? 'On the TV' : '');
-      first = tile({ key: 'in:dice' }, 'DiceOS', 'You\'re here', { c: '#4b7bec' }, () => I.close(), true);
+      first = tile({ key: 'in:dice' }, 'DiceOS', 'You\'re here', { c: '#4b7bec' }, () => o.close(), true);
       g.appendChild(first);
       const ports = new Set(L.cec.devices.map((d) => port(d.pa)));
       L.cec.devices.forEach((d) => {
@@ -170,7 +178,7 @@
       const g = grid(sc.name + (L.screens.length > 1 ? ' (screen ' + sc.n + ')' : ''));
       sc.inputs.forEach((x) => {
         const t = { kind: 'screen', n: sc.n, code: x.code, name: x.name, screen: sc.name, key: 'in:s' + sc.n + ':' + x.code }, own = names()[keyOf(t)];
-        if (x.here) { const b = tile(t, 'DiceOS', x.name + ', you\'re here', { c: '#4b7bec' }, () => I.close(), true); g.appendChild(b); if (!first) first = b; return; }
+        if (x.here) { const b = tile(t, 'DiceOS', x.name + ', you\'re here', { c: '#4b7bec' }, () => o.close(), true); g.appendChild(b); if (!first) first = b; return; }
         const k = own ? kindOf(own) : { c: /usb-c/i.test(x.name) ? '#7a5bd6' : /displayport/i.test(x.name) ? '#2f8f9e' : '#5b6ee0', icon: 'desktop' };
         g.appendChild(tile(t, own || x.name, own ? x.name : 'Its other input', k, () => I.screen(t)));
       });
@@ -180,7 +188,7 @@
       const has = D.myApps && D.myApps.list().some((a) => a.id === 'fp:' + DESKFLOW);
       const row = h('<div class="in-kb"><div><b>This keyboard and mouse on the other computer too</b><span class="muted">Deskflow shares them over your network: move the pointer off the edge of the screen and it carries on there. It goes on both computers (deskflow.org has it for Windows and Macs).</span></div><button class="b small" data-nav data-key="in:kb">' + D.glyph(has ? 'keys' : 'box', 2) + (has ? 'Open Deskflow' : 'Get Deskflow') + '</button></div>');
       row.querySelector('button').onclick = async () => {
-        if (has) { I.close(); D.sys.post('/api/apps', { action: 'launch', id: DESKFLOW }); return; }
+        if (has) { o.close(); D.sys.post('/api/apps', { action: 'launch', id: DESKFLOW }); return; }
         const j = await D.sys.post('/api/apps', { action: 'install', id: DESKFLOW });
         D.toast(j && j.ok !== false ? { icon: 'box', c: '#4fc16b', title: 'Getting Deskflow', text: 'It\'s in Your apps in a minute or two.' } : { icon: 'box', c: '#ff4d5e', title: 'Couldn\'t get Deskflow', text: (j && j.error) || '' });
       };
@@ -188,17 +196,26 @@
     }
     if (!L.ok) body.prepend(h('<p class="in-none">' + esc(D.sys ? 'Nothing else answered. On a TV, turn on HDMI-CEC in its settings (Samsung calls it Anynet+) and in each device\'s. On a PC, turn on DDC/CI in the screen\'s own menu; a PC can switch a TV too, with a USB HDMI-CEC adapter.' : 'Inputs work on DiceOS.') + '</p>'));
     const fresh = h('<button class="b small" data-nav data-key="in:fresh">' + D.glyph('restart', 2) + 'Look again</button>');
-    fresh.onclick = () => I.open('fresh');
+    fresh.onclick = () => fill(box, 'fresh', o);
     foot.replaceChildren(fresh, document.createTextNode(L.cec.ok ? ' Something missing? Turn it on, with HDMI-CEC on in its settings (PlayStation: "Enable HDMI Device Link"; Xbox: "HDMI-CEC").' : L.screens.length ? ' A screen that doesn\'t come back by itself: press its own input button once.' : ''));
     if (!first) first = body.querySelector('[data-nav]') || fresh;
     if (!again) D.nav.focus(first);
-  };
+  }
   I.close = function (quiet) {
     if (!I.isOpen()) return;
     panel.classList.remove('on', 'navtrap');
     if (!quiet) S.play('close');
     if (I.prev && I.prev.isConnected) D.nav.focus(I.prev, { scroll: false });
   };
+  // Inputs as an app of its own (the same list, in a window)
+  D.register({ id: 'inputs', mount(root, ctx) {
+    root.classList.add('inputs-app');
+    const box = h('<div class="in-box">' + BOX + '</div>');
+    root.appendChild(box);
+    fill(box, false, { close: () => ctx.close(), shown: () => box.isConnected });
+    ctx.legend([]);
+    return { resume() { fill(box, true, { close: () => ctx.close(), shown: () => box.isConnected }); } };
+  } });
   const fire1 = D.input.fire;
   D.input.fire = function (a, src) {
     if (I.isOpen() && !D.$('#dialog.open') && (a === 'b' || a === 'home')) { I.close(); return; }

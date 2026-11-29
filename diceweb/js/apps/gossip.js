@@ -179,121 +179,195 @@
   if (V.identity && V.name && C) setTimeout(() => GS.signIn(false).catch(() => {}), 3000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && N.state === 'online') poll(); });
 
-  // ---- the app ----------------------------------------------------------------------------------------------------
-  const ago = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const pebble = (px) => { const c = G.canvas(px, px), m = G.mascot('gossip'); if (m) { const g = c.getContext('2d'); g.imageSmoothingEnabled = false; const k = px / Math.max(m.width, m.height); g.drawImage(m, (px - m.width * k) / 2, (px - m.height * k) / 2, m.width * k, m.height * k); } c.className = 'gs-peb'; return c; };
+  // ---- the app: gossip's own look, as in a terminal (gossip/src/theme.js, Arctic or Daylight, and Pebble) ------------
+  const THEME = {
+    arctic: { bg: '#0f131c', fg: '#e8edf5', accent: '#7cc7ff', accent2: '#ffb86b', border: '#4a566e', dim: '#8a94a8', ok: '#7ddba3', warn: '#f6c177', err: '#ff7b8a', server: '#7fe3d4', link: '#9db8ff', names: ['#7cc7ff', '#ffb86b', '#7ddba3', '#c6a0f6', '#f5a3c7', '#7fe3d4', '#f6c177', '#9db8ff'] },
+    daylight: { bg: '#f7f5f0', fg: '#1c2230', accent: '#0b6bcb', accent2: '#c2410c', border: '#aeb7c4', dim: '#5f6b7a', ok: '#15803d', warn: '#a16207', err: '#b91c1c', server: '#0f766e', link: '#1d4ed8', names: ['#0b6bcb', '#c2410c', '#15803d', '#7e22ce', '#be185d', '#0f766e', '#a16207', '#4338ca'] },
+  };
+  const INK = { B: '#567ab0', D: '#3a5480', W: '#f4f7fc', w: '#d6deeb', O: '#ffb048', o: '#e48a34', E: '#1a1e2a', R: '#ff707a', r: '#d45262' };
+  const FRONT = ['......BBBB......', '....BBBBBBBB....', '...BBBBBBBBBB...', '..BBWWWBBWWWBB..', '..BWWEWWWWEWWB..', '..BWWWWOOWWWWB..', '..BBWWWooWWWBB..', '...RRRRRRRRRR...', '..BBrRWWWWWWBB..', '.BBBRRWWWWWWBBB.', 'BBB.RWWWWWWW.BBB', 'BB..WWWWWWWW..BB', '....BWWWWWWB....', '....BBwwwwBB....', '...OOOBBBBOOO...', '..OOOO....OOOO..'];
+  const UP = ['......BBBB......', '....BBBBBBBB....', '...BBBBBBBBBB...', '..BBWWWBBWWWBB..', '..BWWEWWWWEWWB..', '..BWWWWOOWWWWB..', 'B.BBWWWooWWWBB.B', 'BB.RRRRRRRRRR.BB', '.BBBrRWWWWWWBBB.', '..BBRRWWWWWWBB..', '...BRWWWWWWWB...', '....WWWWWWWW....', '....BWWWWWWB....', '....BBwwwwBB....', '...OOOBBBBOOO...', '..OOOO....OOOO..'];
+  function pebble(px, grid) {
+    const c = document.createElement('canvas'); c.width = 16; c.height = 16; c.className = 'gs-peb';
+    const g = c.getContext('2d');
+    (grid || FRONT).forEach((row, y) => [...row].forEach((ch, x) => { if (INK[ch]) { g.fillStyle = INK[ch]; g.fillRect(x, y, 1, 1); } }));
+    c.style.width = c.style.height = px + 'px';
+    return c;
+  }
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const nameInk = (T, n) => T.names[[...String(n)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % T.names.length];
+  const host = () => { try { return new URL(relayUrl()).host; } catch (e) { return 'the relay'; } };
   D.register({ id: 'gossip', mount(root, ctx) {
-    root.classList.add('gossip');
+    root.classList.add('gossip', 'gs-term');
     N.open = true;
-    let k = null;
+    let k = null, menu = false, dance = 0;
+    const T = () => THEME[D.night() ? 'arctic' : 'daylight'];
+    const theme = () => { const t = T(); Object.entries({ bg: t.bg, fg: t.fg, accent: t.accent, accent2: t.accent2, border: t.border, dim: t.dim, ok: t.ok, warn: t.warn, err: t.err, server: t.server, link: t.link }).forEach(([n, v]) => root.style.setProperty('--g-' + n, v)); };
+    theme();
+    const offLook = D.on('look', () => { theme(); paint(); });
     const paint = () => (V.identity && V.name ? main() : welcome());
+    // first time: like gossip's own first run
     function welcome() {
-      root.innerHTML = '<div class="gs-hi"><div class="gs-card"><div class="gs-hpic"></div><h2 class="pix">gossip</h2><p>Private chat with your friends. Only you two can read what you send: not the relay, not anyone else. The same accounts and people as gossip in Terminal.</p>' +
-        '<form class="gs-start"><label>Pick a username<input data-nav data-key="gs:name" maxlength="20" autocomplete="off" spellcheck="false" placeholder="' + esc((D.state.name && D.state.name !== 'player' ? D.state.name : 'you').toLowerCase().replace(/[^a-z0-9_-]/g, '') + '-dice') + '"></label><small>3 to 20: small letters, numbers, _ and -. Already use gossip in Terminal? Pick a new name for this computer (like yourname-pi): each computer has its own keys.</small><p class="gs-err" role="alert"></p><button class="b go" data-nav data-key="gs:go">Start</button></form>' +
-        '<details class="gs-relay"><summary>A different relay</summary><input data-nav data-key="gs:relay" placeholder="' + esc(relayUrl()) + '"></details></div></div>';
-      root.querySelector('.gs-hpic').appendChild(pebble(96));
+      root.innerHTML = '<div class="gs-first"><p><b class="gs-a">gossip</b> <span class="gs-d">v0.11.0</span></p><p><b>Welcome - let\'s get you set up.</b></p><p class="gs-a2">One quick question.</p><br>' +
+        '<form class="gs-start"><p><b>Pick a username.</b>  <span class="gs-d">3-20 characters: a-z, 0-9, _ and -</span></p><label class="gs-prompt"><span class="gs-ac2">› </span><input data-nav data-key="gs:name" maxlength="20" autocomplete="off" spellcheck="false" aria-label="Pick a username"></label>' +
+        '<p class="gs-d gs-hint">Already use gossip in Terminal? Pick a new name for this computer (like yourname-pi): each computer has its own keys.</p><p class="gs-err" role="alert"></p></form>' +
+        '<details class="gs-relay"><summary class="gs-d">A different relay</summary><label class="gs-prompt"><span class="gs-ac2">› </span><input data-nav data-key="gs:relay" placeholder="' + esc(relayUrl()) + '"></label></details></div>';
       const f = root.querySelector('form'), inp = f.querySelector('input');
       f.onsubmit = async (e) => {
         e.preventDefault();
         const r = root.querySelector('.gs-relay input').value.trim(); V.relay = r ? r.replace(/\/+$/, '').replace(/(\/api)?$/, '/api') : ''; save();
         f.querySelector('.gs-err').textContent = 'Making your keys and signing in…';
-        try { await GS.start(inp.value || inp.placeholder); paint(); }
+        try { await GS.start(inp.value); paint(); }
         catch (er) { f.querySelector('.gs-err').textContent = N.err || er.message; }
       };
       setTimeout(() => inp.focus(), 50);
     }
+    // the chat screen: like gossip's in a terminal (boxes, PEOPLE and SERVERS, Pebble, the log, the line you type on)
+    function chats() {
+      const wants = Object.keys(V.chats).filter((x) => x.startsWith('@') && !V.people.some((p) => '@' + p.name === x) && !V.blocked.includes(x.slice(1)) && V.chats[x].some((m) => !m.mine));
+      const people = V.people.slice().sort((a, b) => (N.online.has(b.name) - N.online.has(a.name)) || a.name.localeCompare(b.name)).map((p) => '@' + p.name);
+      return { wants, people, rooms: V.rooms.map((r) => '#' + r) };
+    }
     function main() {
-      if (!root.querySelector('.gs-main')) {
-        root.innerHTML = '<div class="gs-main"><aside class="gs-side"><header class="gs-me"><span class="gs-mepic"></span><div><b></b><small class="gs-st"></small></div></header>' +
-          '<form class="gs-add"><input data-nav data-key="gs:add" placeholder="Add someone by username" aria-label="Add someone by username" autocomplete="off" spellcheck="false"><button class="b small" data-nav data-key="gs:addgo">Add</button></form><p class="gs-adderr" role="alert"></p>' +
-          '<div class="gs-lists" data-scroll="30"></div></aside><section class="gs-chat"></section></div>';
-        root.querySelector('.gs-mepic').appendChild(pebble(34));
-        root.querySelector('.gs-add').onsubmit = async (e) => {
-          e.preventDefault();
-          const i = root.querySelector('.gs-add input'), err = root.querySelector('.gs-adderr');
-          err.textContent = '';
-          try { const n = await GS.add(i.value); i.value = ''; k = '@' + n; paint(); } catch (er) { err.textContent = er.message; }
+      const t = T();
+      if (!root.querySelector('.gs-frame')) {
+        root.innerHTML = '<div class="gs-frame"><aside class="gs-box gs-left"><span class="gs-title gs-a">gossip</span><div class="gs-lists"></div><div class="gs-pebble"><i class="gs-note l">♪</i><i class="gs-note r">♫</i></div></aside>' +
+          '<section class="gs-box gs-right"><span class="gs-title gs-head"></span><div class="gs-warn" hidden></div><div class="gs-log" aria-live="polite"></div><p class="gs-typing gs-d"></p>' +
+          '<form class="gs-compose"><span class="gs-ac2">› </span><input data-nav data-key="gs:msg" autocomplete="off" spellcheck="false" aria-label="Message"></form></section></div>' +
+          '<footer class="gs-foot"><span class="gs-d">↑↓ chats · tab menu · enter send · pgup/pgdn scroll</span><span class="gs-me"></span></footer><div class="gs-menu" hidden></div>';
+        root.querySelector('.gs-pebble').appendChild(pebble(120));
+        // like the terminal: tab opens the menu and the line you type on keeps the keyboard
+        root.querySelector('.gs-frame').addEventListener('keydown', (e) => { if (e.key === 'Tab' && !e.target.closest('.gs-compose')) { e.preventDefault(); e.stopPropagation(); openMenu(); } });
+        setTimeout(() => { const i = root.querySelector('.gs-compose input'); if (i && root.isConnected) i.focus(); }, 60);
+        const inp = root.querySelector('.gs-compose input');
+        root.querySelector('.gs-compose').onsubmit = (e) => { e.preventDefault(); command(inp.value); inp.value = ''; };
+        let typedAt = 0;
+        inp.oninput = () => { if (k && Date.now() - typedAt > 2500) { typedAt = Date.now(); GS.typing(k); } };
+        inp.onkeydown = (e) => {
+          if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); openMenu(); return; }
+          if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !inp.value) { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); return; }
+          if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); const l = root.querySelector('.gs-log'); l.scrollTop += (e.key === 'PageDown' ? 1 : -1) * l.clientHeight * 0.8; }
         };
       }
-      root.querySelector('.gs-me b').textContent = '@' + V.name;
-      root.querySelector('.gs-st').textContent = N.state === 'online' ? 'Online' : N.state === 'connecting' ? 'Connecting…' : N.err || 'Offline';
-      root.querySelector('.gs-me').dataset.st = N.state;
+      const me = root.querySelector('.gs-me');
+      me.innerHTML = '<span style="color:' + (N.state === 'online' ? t.ok : N.state === 'connecting' ? t.warn : t.err) + '">●</span> <span></span> <span class="gs-d">· ' + esc(host()) + '</span>';
+      me.children[1].textContent = V.name;
       side(); talk();
     }
     function side() {
-      const box = root.querySelector('.gs-lists'), keepF = D.nav.el && box.contains(D.nav.el) ? D.nav.el.dataset.key : null;
+      const t = T(), box = root.querySelector('.gs-lists'), c = chats();
       box.innerHTML = '';
-      const item = (key, label, sub, dot) => {
-        const b = h('<button class="gs-item ' + (key === k ? 'on' : '') + '" data-nav data-key="gs:' + esc(key) + '"><span class="gs-dot ' + (dot || '') + '"></span><span class="gs-iw"><b></b><small></small></span>' + (V.unread[key] ? '<em>' + V.unread[key] + '</em>' : '') + '</button>');
-        b.querySelector('b').textContent = label; b.querySelector('small').textContent = sub || '';
-        b.onclick = () => { k = key; V.unread[key] = 0; save(); paint(); setTimeout(() => { const t = root.querySelector('.gs-compose textarea'); if (t) t.focus(); }, 30); };
+      const row = (key, label, mark, ink) => {
+        const b = h('<button class="gs-row' + (key === k ? ' on' : '') + '" data-nav data-key="gs:' + esc(key) + '"><span class="gs-ptr">' + (key === k ? '›' : ' ') + '</span> <span class="gs-mark"></span> <span class="gs-nm"></span>' + (V.unread[key] ? ' <span class="gs-un">' + V.unread[key] + '</span>' : '') + '</button>');
+        b.querySelector('.gs-mark').textContent = mark; b.querySelector('.gs-mark').style.color = ink || '';
+        b.querySelector('.gs-nm').textContent = label;
+        b.onclick = () => pick(key);
         return b;
       };
-      const last = (key) => { const L = V.chats[key]; const m = L && L[L.length - 1]; return m ? (m.text || m.sys || '').slice(0, 40) : ''; };
-      const wants = Object.keys(V.chats).filter((x) => x.startsWith('@') && !V.people.some((p) => '@' + p.name === x) && !V.blocked.includes(x.slice(1)) && V.chats[x].some((m) => !m.mine));
-      if (wants.length) { box.appendChild(h('<h4>Wants to talk</h4>')); wants.forEach((x) => box.appendChild(item(x, x.slice(1), last(x), 'new'))); }
-      box.appendChild(h('<h4>People</h4>'));
-      if (!V.people.length) box.appendChild(h('<p class="gs-none">Nobody yet. Add a friend by their gossip username above. Only people you add are here.</p>'));
-      V.people.slice().sort((a, b) => (N.online.has(b.name) - N.online.has(a.name)) || a.name.localeCompare(b.name)).forEach((p) => box.appendChild(item('@' + p.name, p.name, (V.changed[p.name] ? 'Security key changed' : last('@' + p.name)) || (N.online.has(p.name) ? 'Online' : ''), N.online.has(p.name) ? 'on' : '')));
-      if (V.rooms.length) { box.appendChild(h('<h4>Servers</h4>')); V.rooms.forEach((r) => box.appendChild(item('#' + r, '#' + r, last('#' + r), 'room'))); }
-      if (keepF) { const e = box.querySelector('[data-key="' + keepF + '"]'); if (e) D.nav.focus(e, { scroll: false }); }
+      const head = (txt) => box.appendChild(h('<p class="gs-h">' + esc(txt) + '</p>'));
+      const plus = (txt, fn, key) => { const b = h('<button class="gs-row gs-plus" data-nav data-key="gs:' + key + '"><span class="gs-ptr"> </span> + <span></span></button>'); b.querySelector('span:last-child').textContent = txt; b.onclick = fn; box.appendChild(b); };
+      if (c.wants.length) { head('WANTS TO TALK'); c.wants.forEach((x) => box.appendChild(row(x, x.slice(1), '?', t.warn))); box.appendChild(h('<br>')); }
+      head('PEOPLE');
+      if (!c.people.length) box.appendChild(h('<p class="gs-d gs-none">  nobody yet</p>'));
+      c.people.forEach((x) => { const on = N.online.has(x.slice(1)); box.appendChild(row(x, x.slice(1), on ? '●' : '○', on ? t.ok : t.dim)); });
+      plus('Add a person', () => addPerson(), 'add');
+      box.appendChild(h('<br>'));
+      head('SERVERS');
+      c.rooms.forEach((x) => box.appendChild(row(x, x.slice(1), '#', t.server)));
+      plus('Join or create', () => D.toast({ icon: 'friends', c: t.accent, title: 'Servers', text: 'Join or make one in gossip in Terminal (/servers): it shows up here.' }), 'join');
+      box.appendChild(h('<br>'));
+      const m = h('<button class="gs-row gs-plus" data-nav data-key="gs:menu"><span class="gs-ptr"> </span> ≡ Menu<span class="gs-tab">tab</span></button>');
+      m.onclick = openMenu;
+      box.appendChild(m);
     }
-    let typedAt = 0;
+    function pick(key) { k = key; V.unread[key] = 0; save(); paint(); setTimeout(() => { const i = root.querySelector('.gs-compose input'); if (i) i.focus(); }, 20); }
+    function step(d) { const c = chats(), all = c.wants.concat(c.people, c.rooms); if (!all.length) return; const i = all.indexOf(k); pick(all[(i + d + all.length) % all.length] || all[0]); }
+    async function addPerson() {
+      const r = await D.ask({ title: 'Add a person', text: 'Their gossip username. Only people you add are in your People.', input: { label: 'Username', placeholder: 'maya' }, buttons: [{ label: 'Add', value: true, go: true }, { label: 'Cancel', value: false }] });
+      if (!r || !r.ok) return;
+      try { const n = await GS.add(r.value); pick('@' + n); } catch (er) { D.toast({ icon: 'friends', c: T().err, title: 'Couldn\'t add them', text: er.message }); }
+    }
+    // a few of gossip's slash commands work here too
+    function command(v) {
+      v = String(v || '').trim();
+      if (!v) return;
+      if (v === '/dance') { dance = Date.now() + 2600; paintPebble(); return; }
+      if (/^\/(add|to)\s+@?\S+/.test(v)) { const n = v.split(/\s+/)[1]; if (v.startsWith('/add')) GS.add(n).then((x) => pick('@' + x)).catch((er) => D.toast({ icon: 'friends', c: T().err, title: 'Couldn\'t add them', text: er.message })); else pick((n.startsWith('#') ? '' : '@') + n.replace(/^@/, '')); return; }
+      if (v === '/help' || v === '/menu') return openMenu();
+      if (/^@\S+\s/.test(v)) { const n = v.slice(1).split(/\s/)[0]; GS.send('@' + n, v.slice(n.length + 2)); pick('@' + n); return; }
+      if (!k) { D.toast({ icon: 'friends', c: T().accent, title: 'Who to?', text: 'Pick someone on the left (↑↓), or type @name hello.' }); return; }
+      GS.send(k, v);
+    }
+    function openMenu() {
+      const box = root.querySelector('.gs-menu'), t = T();
+      menu = !menu;
+      box.hidden = !menu;
+      if (!menu) { const i = root.querySelector('.gs-compose input'); if (i) i.focus(); return; }
+      const name = k && k.slice(1), isDm = k && k.startsWith('@');
+      const real = D.sys && D.sys.info && !D.sys.info.emulated && D.suiteReal;
+      const items = [['Add a person', addPerson]].concat(isDm && !V.people.some((p) => p.name === name) ? [['Add ' + name + ' to your People', () => GS.add(name).then(paint).catch((er) => D.toast({ icon: 'friends', c: t.err, title: 'Couldn\'t add them', text: er.message }))]] : []).concat(isDm ? [['Safety number with ' + name, async () => { const p = person(name); if (!p) return; const n = await C.safetyNumber(V.identity.signPub, p.signPub); D.ask({ title: 'Your safety number with ' + name, text: n + '\n\nCompare it with theirs (in gossip: verify ' + V.name + '). The same numbers mean nobody in between swapped a key.', buttons: [{ label: 'OK', value: true, go: true }] }); }],
+        ['Block ' + name, () => D.ask({ title: 'Block ' + name + '?', text: 'Their messages stop arriving, and they\'re taken off your People.', buttons: [{ label: 'Block', value: true, danger: true, go: true }, { label: 'Never mind', value: false }] }).then((ok) => { if (ok) { GS.block(name); k = null; paint(); } })]] : []).concat([['Dance, Pebble', () => { dance = Date.now() + 2600; paintPebble(); }]]).concat(real ? [['Open gossip in Terminal (files, calls, servers)', () => D.suiteReal('gossip')]] : []).concat([['Sign out of this computer', () => D.ask({ title: 'Sign out of gossip here?', text: 'This computer forgets your keys and chats. Your account stays on the relay.', buttons: [{ label: 'Sign out', value: true, danger: true, go: true }, { label: 'Cancel', value: false }] }).then((ok) => { if (ok) { GS.leave(); paint(); } })]]);
+      box.innerHTML = '<p class="gs-a">Menu</p>';
+      items.forEach(([label, fn], i) => { const b = h('<button class="gs-row" data-nav data-key="gs:m' + i + '"><span class="gs-ptr"></span> <span></span></button>'); b.querySelector('span:last-child').textContent = label; b.onclick = () => { menu = false; box.hidden = true; fn(); }; box.appendChild(b); });
+      box.appendChild(h('<p class="gs-d">esc closes</p>'));
+      box.onkeydown = (e) => {
+        if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); openMenu(); }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); const all = [...box.querySelectorAll('button')], i = all.indexOf(document.activeElement); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }
+      };
+      setTimeout(() => { const f = box.querySelector('button'); if (f) f.focus(); }, 20);
+      box.style.borderColor = t.border;
+    }
+    function paintPebble() {
+      const p = root.querySelector('.gs-pebble');
+      if (!p) return;
+      const up = dance > Date.now() && Math.floor(Date.now() / 260) % 2;
+      p.querySelector('canvas').replaceWith(pebble(120, up ? UP : FRONT));
+      p.classList.toggle('dancing', dance > Date.now());
+    }
     function talk() {
-      const box = root.querySelector('.gs-chat');
+      const t = T(), box = root.querySelector('.gs-right');
       GS.viewing = k;
-      if (!k) { box.innerHTML = '<div class="gs-empty"><div></div><p>Pick someone on the left, or add a friend by their username.</p></div>'; box.querySelector('div > div').appendChild(pebble(80)); return; }
-      const name = k.slice(1), isDm = k.startsWith('@'), known = V.people.some((p) => p.name === name);
-      if (!box.querySelector('.gs-log') || box.dataset.k !== k || box.dataset.known !== String(known)) {
-        box.dataset.k = k; box.dataset.known = String(known);
-        box.innerHTML = '<header class="gs-head"><b></b><small></small><span class="gs-hb"></span></header><div class="gs-warn" hidden></div><div class="gs-log" aria-live="polite"></div><p class="gs-typing"></p>' +
-          '<form class="gs-compose"><textarea rows="1" data-nav data-key="gs:msg" placeholder="Message" aria-label="Message"></textarea><button class="b go" data-nav data-key="gs:send">Send</button></form>';
-        const ta = box.querySelector('textarea');
-        box.querySelector('form').onsubmit = (e) => { e.preventDefault(); const v = ta.value; ta.value = ''; ta.style.height = ''; GS.send(k, v); };
-        ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); box.querySelector('form').requestSubmit(); } };
-        ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; if (Date.now() - typedAt > 2500) { typedAt = Date.now(); GS.typing(k); } };
-        const hb = box.querySelector('.gs-hb');
-        if (isDm) {
-          const safe = h('<button class="b small" data-nav data-key="gs:safe">Safety number</button>');
-          safe.onclick = async () => { const p = person(name); if (!p) return; const n = await C.safetyNumber(V.identity.signPub, p.signPub); D.ask({ title: 'Your safety number with ' + name, text: n + '\n\nCompare it with theirs (in gossip: verify ' + V.name + '). The same numbers mean nobody in between swapped a key.', buttons: [{ label: 'OK', value: true, go: true }] }); };
-          hb.appendChild(safe);
-          if (!known) { const add = h('<button class="b small go" data-nav data-key="gs:addthem">Add</button>'); add.onclick = () => GS.add(name).then(paint).catch((er) => D.toast({ icon: 'friends', c: '#ef4b5a', title: 'Couldn\'t add', text: er.message })); hb.appendChild(add); }
-          const blk = h('<button class="b small" data-nav data-key="gs:block">Block</button>');
-          blk.onclick = () => D.ask({ title: 'Block ' + name + '?', text: 'Their messages stop arriving, and they\'re taken off your People.', buttons: [{ label: 'Block', value: true, danger: true, go: true }, { label: 'Never mind', value: false }] }).then((ok) => { if (ok) { GS.block(name); k = null; paint(); } });
-          hb.appendChild(blk);
-        }
-      }
-      box.querySelector('.gs-head b').textContent = isDm ? name : '#' + name;
-      box.querySelector('.gs-head small').textContent = isDm ? (N.online.has(name) ? 'Online' : known ? '' : 'Not in your People') : 'Server';
-      const warn = box.querySelector('.gs-warn');
-      warn.hidden = !V.changed[name];
-      if (V.changed[name]) { warn.innerHTML = '<b>' + esc(name) + '\'s security key changed.</b> That happens when they reinstall gossip, or (rarely) when someone is pretending. Compare safety numbers, then <button class="b small">Trust the new key</button>'; warn.querySelector('button').onclick = () => { GS.trust(name); paint(); }; }
+      const head = box.querySelector('.gs-head'), input = box.querySelector('.gs-compose input');
       const log = box.querySelector('.gs-log'), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+      const warn = box.querySelector('.gs-warn');
+      if (!k) {
+        head.innerHTML = '<span class="gs-d">nobody picked</span>';
+        input.placeholder = 'Message someone: @name hello';
+        log.innerHTML = '<p class="gs-d">Pick someone on the left (↑↓), or add a friend by their username. Only people you add are here.</p>';
+        warn.hidden = true;
+        return;
+      }
+      const name = k.slice(1), isDm = k.startsWith('@'), on = N.online.has(name);
+      head.innerHTML = isDm ? '<span style="color:' + nameInk(t, name) + '">@' + esc(name) + '</span> <span class="gs-d">' + (on ? '<span style="color:' + t.ok + '">●</span> online' : '○ offline') + '</span>' : '<span style="color:' + t.server + '">#' + esc(name) + '</span>';
+      input.placeholder = 'Message ' + (isDm ? name : '#' + name);
+      warn.hidden = !V.changed[name];
+      if (V.changed[name]) { warn.innerHTML = '<span style="color:' + t.warn + '">! ' + esc(name) + '\'s security key changed.</span> <span class="gs-d">That happens when they reinstall gossip, or (rarely) when someone is pretending. Compare safety numbers, then </span><button class="gs-btn">trust it</button>'; warn.querySelector('button').onclick = () => { GS.trust(name); paint(); }; }
       log.innerHTML = '';
-      let day = '';
       (V.chats[k] || []).forEach((m) => {
-        const d = new Date(m.ts).toDateString();
-        if (d !== day) { day = d; log.appendChild(h('<p class="gs-day">' + esc(new Date(m.ts).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })) + '</p>')); }
-        if (m.sys) { log.appendChild(h('<p class="gs-sys"></p>')).textContent = m.sys; return; }
-        const b = h('<div class="gs-msg ' + (m.mine ? 'mine' : '') + (m.state === 'failed' ? ' failed' : '') + '"><span class="gs-who"></span><p></p><small></small></div>');
-        b.querySelector('.gs-who').textContent = !m.mine && !isDm ? m.from : '';
-        b.querySelector('p').textContent = m.text;
-        b.querySelector('small').textContent = ago(m.ts) + (m.mine ? (m.state === 'sending' ? ', sending' : m.state === 'failed' ? ', not sent: ' + (m.why || '') : '') : '');
-        if (m.state === 'failed') { b.title = 'Click to try again'; b.onclick = () => { V.chats[k] = V.chats[k].filter((x) => x !== m); GS.send(k, m.text); }; }
-        log.appendChild(b);
+        const line = document.createElement('p');
+        line.className = 'gs-line';
+        if (m.sys) { line.innerHTML = '<span class="gs-d">' + esc(clock(m.ts)) + '  * </span><span class="gs-d"></span>'; line.lastChild.textContent = m.sys; log.appendChild(line); return; }
+        const who = m.mine ? 'you' : m.from;
+        line.innerHTML = '<span class="gs-t"></span>  <b></b><span class="gs-d">:</span> <span class="gs-tx"></span>' + (m.mine && m.state === 'sending' ? ' <span class="gs-d">…</span>' : m.state === 'failed' ? ' <span style="color:' + t.err + '">not sent (click to try again)</span>' : '');
+        line.querySelector('.gs-t').textContent = clock(m.ts).padStart(8);
+        line.querySelector('b').textContent = who; line.querySelector('b').style.color = m.mine ? '' : nameInk(t, m.from);
+        line.querySelector('.gs-tx').textContent = m.text;
+        if (m.state === 'failed') line.onclick = () => { V.chats[k] = V.chats[k].filter((x) => x !== m); GS.send(k, m.text); };
+        log.appendChild(line);
       });
-      if (!(V.chats[k] || []).length) log.appendChild(h('<p class="gs-sys">Say hi. What you send is sealed on this computer and opened only on theirs.</p>'));
+      if (!(V.chats[k] || []).length) log.appendChild(h('<p class="gs-d">Say hi. What you send is sealed on this computer and opened only on theirs.</p>'));
       if (stick) log.scrollTop = log.scrollHeight;
-      const t = N.typing[k];
-      box.querySelector('.gs-typing').textContent = t && t.until > Date.now() ? t.who + ' is typing…' : '';
+      const ty = N.typing[k];
+      box.querySelector('.gs-typing').textContent = ty && ty.until > Date.now() ? ty.who + ' is typing…' : '';
     }
     const off = D.on('gossip', () => { if (root.isConnected) paint(); });
-    if (ctx.arg && typeof ctx.arg === 'string') k = ctx.arg;
+    const offGo = D.on('gossip:go', (a) => { if (typeof a === 'string' && /^[@#]/.test(a)) pick(a); });
+    if (ctx.arg && typeof ctx.arg === 'string' && /^[@#]/.test(ctx.arg)) k = ctx.arg;
     paint();
     if (V.identity && N.state !== 'online' && N.state !== 'connecting') GS.signIn(false).then(paint).catch(paint);
     else poll();
-    const tick = setInterval(() => { if (k && N.typing[k] && N.typing[k].until < Date.now()) { delete N.typing[k]; talk(); } }, 1500);
+    const tick = setInterval(() => { if (k && N.typing[k] && N.typing[k].until < Date.now()) { delete N.typing[k]; talk(); } if (dance) { paintPebble(); if (dance < Date.now()) dance = 0; } }, 260);
     ctx.legend([]);
-    return { unmount() { N.open = false; GS.viewing = null; off(); clearInterval(tick); } };
+    return { unmount() { N.open = false; GS.viewing = null; off(); offGo(); offLook(); clearInterval(tick); } };
   } });
 })();

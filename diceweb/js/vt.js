@@ -111,7 +111,28 @@
         case 6: this.state = 0; if (ch === '\\' && this.osc) this.oscDone(); this.osc = ''; return;
       }
     }
-    oscDone() { const m = /^(0|2);(.*)$/.exec(this.osc); if (m && this.opts.onTitle) this.opts.onTitle(m[2]); this.osc = ''; }
+    oscDone() {
+      const m = /^(0|2);(.*)$/.exec(this.osc);
+      if (m && this.opts.onTitle) this.opts.onTitle(m[2]);
+      // 10 and 11: the terminal's own text and background colours. Apps that paint themselves (the suite's)
+      // set them, ask for them ("?"), and put them back (110, 111) when they leave.
+      const c = /^(1[01]);(.*)$/.exec(this.osc), r = /^(11[01])(;.*)?$/.exec(this.osc);
+      if (c) {
+        const which = c[1] === '10' ? '--vt-fg' : '--vt-bg';
+        if (c[2] === '?') {
+          const v = getComputedStyle(this.el).getPropertyValue(which).trim() || (c[1] === '10' ? '#e6e6ec' : '#0e0e12');
+          const x = document.createElement('i'); x.style.color = v; document.body.appendChild(x);
+          const rgb = (getComputedStyle(x).color.match(/\d+/g) || [0, 0, 0]).slice(0, 3).map((n) => ((+n) * 257).toString(16).padStart(4, '0'));
+          x.remove();
+          this.reply('\x1b]' + c[1] + ';rgb:' + rgb.join('/') + '\x1b\\');
+        } else {
+          const rgb = /^rgb:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})$/i.exec(c[2]);
+          const css = rgb ? '#' + [rgb[1], rgb[2], rgb[3]].map((h) => (h + h).slice(0, 2)).join('') : /^#[0-9a-f]{3,8}$/i.test(c[2]) ? c[2] : null;
+          if (css) { this.el.style.setProperty(which, css); if (this.opts.onColors) this.opts.onColors(); }
+        }
+      } else if (r) { this.el.style.removeProperty(r[1] === '110' ? '--vt-fg' : '--vt-bg'); if (this.opts.onColors) this.opts.onColors(); }
+      this.osc = '';
+    }
     control(c) {
       if (c === 7) { if (this.opts.onBell) this.opts.onBell(); return; }
       if (c === 8) { this.wrapNext = false; if (this.x > 0) this.x--; return; }

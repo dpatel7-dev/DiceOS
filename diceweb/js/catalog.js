@@ -1,7 +1,7 @@
 // Everything DiceWeb knows about: its own apps, the apps for your computer,
 // and the friends (the mascots). The suite list matches the website's.
 window.CATALOG = {
-  version: '2.7.0',
+  version: '2.8.0',
   site: 'https://djp7.pythonanywhere.com',
 
   // Cubby: DiceWeb's own mascot, a die with feet.
@@ -44,6 +44,10 @@ window.CATALOG = {
       line: 'Remembers what you copy, in a strip of glass at the side. Pin things, name them, change them as you paste. Super + V.', words: 'clipboard copy paste history magpie' },
     { id: 'den', name: 'den', kind: 'app', c: '#f0843c', who: 'den', land: 'forest', os: true, blurb: 'A friendly code editor for learning',
       line: 'Write and run code with Ember the fox beside you: files, tabs, colours, a console, examples to start from, and help in plain words.', words: 'code editor learn programming ide python javascript html den' },
+    { id: 'dicelink', name: 'DiceLink', kind: 'app', c: '#8fb6ff', who: 'dicelink', land: 'city', blurb: 'Use this PC from your laptop, anywhere',
+      line: 'Turn this PC on from far away and use it from your laptop: a sharp, quick picture with sound, your keyboard and mouse. Pair once with a code; dicelink on the laptop does the rest.', words: 'remote desktop control access vnc rdp teamviewer away laptop wake on lan dicelink link' },
+    { id: 'inputs', name: 'Inputs', kind: 'app', c: '#4b7bec', who: null, icon: 'tv', land: 'screen', blurb: 'Switch the screen to your console or another computer',
+      line: 'Everything DiceOS can switch to: the TV\'s HDMI things (a PlayStation, an Xbox) and a PC screen\'s other inputs. Name them, and Deuce knows them too. With Deskflow, a whole KVM switch.', words: 'kvm switch hdmi displayport usb-c input source screen monitor tv playstation xbox console laptop' },
     { id: 'terminal', name: 'Terminal', kind: 'app', c: '#8fd16a', who: null, land: 'screen', blurb: 'Tabs, panes and a shell that completes for you',
       line: 'Tabs and panes side by side, completion lists, history you can search, and colour themes. A real shell on DiceOS; in a browser, its own with pipes, grep and find.', words: 'shell command line console cli bash tabs split' },
     { id: 'notes', name: 'Notes', kind: 'app', c: '#e8913a', who: null, land: 'paper', blurb: 'Notebooks, checklists and links between notes',

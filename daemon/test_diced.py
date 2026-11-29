@@ -33,6 +33,9 @@ class DicedTest(unittest.TestCase):
             f.write('<!doctype html><html><head><title>t</title></head><body>hi</body></html>')
         with open(os.path.join(cls.web, 'a.js'), 'w') as f:
             f.write('var a = 1;')
+        os.makedirs(os.path.join(cls.web, 'suite', 'hum'))
+        with open(os.path.join(cls.web, 'suite', 'hum', 'index.html'), 'w') as f:
+            f.write('<!doctype html><html><head><title>hum</title></head><body>hum</body></html>')
         cls.settings = os.path.join(cls.tmp, 'etc', 'settings.json')
         cls.srv = diced.make_server(0, cls.web, cls.settings)
         cls.port = cls.srv.server_address[1]
@@ -72,6 +75,19 @@ class DicedTest(unittest.TestCase):
         self.assertIn(diced.TOKEN.encode(), out)
         code, out = self.req('GET', '/a.js', token=False)
         self.assertEqual((code, out), (200, b'var a = 1;'))
+
+    def test_suite_pages_frame_in_dice_only(self):
+        # hum's, magpie's and den's own pages are shown in frames by DiceWeb: same origin only, and no secret in them
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
+        c.request('GET', '/suite/hum/index.html', headers={'Host': '127.0.0.1:%d' % self.port})
+        r = c.getresponse(); out = r.read(); c.close()
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.getheader('Content-Security-Policy'), "frame-ancestors 'self'")
+        self.assertNotIn(b'DICE_SYS', out)
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
+        c.request('GET', '/', headers={'Host': '127.0.0.1:%d' % self.port})
+        r = c.getresponse(); r.read(); c.close()
+        self.assertEqual(r.getheader('Content-Security-Policy'), "frame-ancestors 'none'")
 
     def test_dicelink_state(self):
         code, out = self.j('GET', '/api/link')

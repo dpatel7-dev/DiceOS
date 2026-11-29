@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- den 2.3.0, copied from github.com/dpatel7-dev/den by DiceWeb's tools/sync-suite.js -->
+<script src="dice.js"></script>
+<script>(function(){var L=(window.__diceLook&&window.__diceLook())||"auto",U="svc/__look",mm=window.matchMedia.bind(window),real=mm('(prefers-color-scheme: dark)'),fns=[],rules=[];
+function dark(){return L==='dark'||(L!=='light'&&real.matches)}
+function cs(q){return /prefers-color-scheme/.test(q)}
+window.__LOOK__=L;
+window.matchMedia=function(q){if(!cs(q))return mm(q);var d=/dark/.test(q);var o={media:q,onchange:null,addListener:function(f){fns.push([o,f])},removeListener:function(f){fns=fns.filter(function(x){return x[1]!==f})},addEventListener:function(t,f){if(t==='change')fns.push([o,f])},removeEventListener:function(t,f){fns=fns.filter(function(x){return x[1]!==f})},dispatchEvent:function(){return false}};Object.defineProperty(o,'matches',{get:function(){return d?dark():!dark()}});return o};
+function fix(list){for(var i=0;i<list.length;i++){var r=list[i];if(r.media&&r.media.mediaText&&cs(r.media.mediaText)){if(r.__look==null)r.__look=r.media.mediaText;rules.indexOf(r)<0&&rules.push(r)}if(r.cssRules)fix(r.cssRules)}}
+function scan(){for(var i=0;i<document.styleSheets.length;i++){try{fix(document.styleSheets[i].cssRules)}catch(e){}}apply()}
+function apply(){var d=dark();document.documentElement.style.colorScheme=L==='auto'?'':(d?'dark':'light');rules.forEach(function(r){var t=r.__look;r.media.mediaText=L==='auto'?t:t.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/g,function(m,w){return (w==='dark')===d?'(min-width: 0px)':'(max-width: 0px)'})})}
+function changed(){apply();fns.forEach(function(x){try{var e={matches:x[0].matches,media:x[0].media};typeof x[1]==='function'?x[1].call(x[0],e):x[1].handleEvent(e)}catch(e){}})}
+real.addEventListener('change',function(){if(L==='auto')changed()});
+document.addEventListener('load',function(e){if(e.target&&e.target.tagName==='LINK')scan()},true);
+document.addEventListener('DOMContentLoaded',scan);window.addEventListener('load',scan);
+if(U)setInterval(function(){if(document.hidden)return;fetch(U).then(function(r){return r.json()}).then(function(j){if(j&&j.look&&j.look!==L){L=j.look;window.__LOOK__=L;changed();window.dispatchEvent(new Event('lookchange'))}}).catch(function(){})},1500)})();</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>den</title>
+<link rel="icon" id="icon" href="data:,">
+<link rel="stylesheet" href="static/den.css">
+</head>
+<body>
+<canvas class="sky" id="forest" aria-hidden="true"></canvas>
+<div class="app" id="app">
+  <header class="top glass" id="top">
+    <div class="brand"><canvas id="emberTop" width="26" height="17" aria-hidden="true"></canvas><b>den</b></div>
+    <button class="folder" id="folderBtn" type="button" title="The folder den has open"><span id="folderName"></span></button>
+    <button class="cmdbar" id="cmdBar" type="button" aria-label="Find a file or a command">
+      <span class="ic" data-icon="search"></span><span class="txt">Find a file, or type <b>&gt;</b> for commands</span><kbd id="cmdKey"></kbd>
+    </button>
+    <div class="acts">
+      <button class="tool" id="tSide" type="button" data-icon="sidebar" title="Show or hide the side bar"></button>
+      <button class="tool" id="tPanel" type="button" data-icon="panel" title="Show or hide the console and terminal"></button>
+      <button class="tool" id="tHelp" type="button" data-icon="helper" title="Show or hide Ember"></button>
+      <button class="run" id="runBtn" type="button" disabled><span class="ic" data-icon="play"></span><span id="runText">Run</span></button>
+    </div>
+  </header>
+
+  <nav class="rail" id="rail" aria-label="Views">
+    <button type="button" data-view="files" data-icon="files" title="Files" aria-label="Files"></button>
+    <button type="button" data-view="search" data-icon="search" title="Search every file" aria-label="Search"></button>
+    <button type="button" data-view="git" data-icon="git" title="Changes (git)" aria-label="Changes"><span class="count" id="gitCount" hidden></span></button>
+    <button type="button" data-view="outline" data-icon="outline" title="Outline of this file" aria-label="Outline"></button>
+    <span class="grow"></span>
+    <button type="button" id="emberRail" data-icon="spark" title="Ember (your helper)" aria-label="Ember"></button>
+    <button type="button" id="settingsRail" data-icon="gear" title="Settings" aria-label="Settings"></button>
+  </nav>
+
+  <aside class="side glass" id="side" aria-label="Side bar">
+    <div class="side-head"><h2 id="sideTitle">Files</h2><span class="grow"></span><span class="side-acts" id="sideActs"></span></div>
+    <div class="side-body" id="sideBody"></div>
+  </aside>
+  <div class="split v" data-split="side"></div>
+
+  <main class="work" id="work">
+    <div class="groups" id="groups"></div>
+    <div class="split h" data-split="panel"></div>
+    <section class="panel glass" id="panel" aria-label="Console, terminal and problems">
+      <div class="ptabs" role="tablist" id="ptabs">
+        <button type="button" role="tab" data-p="console"><span class="ic" data-icon="console"></span>Console</button>
+        <button type="button" role="tab" data-p="terminal"><span class="ic" data-icon="terminal"></span>Terminal</button>
+        <button type="button" role="tab" data-p="problems"><span class="ic" data-icon="problem"></span>Problems <span class="count" id="probCount" hidden></span></button>
+        <span class="grow"></span>
+        <span class="pacts" id="pacts"></span>
+      </div>
+      <div class="pbody" data-pb="console">
+        <div class="out" id="out" aria-live="polite"></div>
+        <form class="cmd" id="cmdForm"><span>›</span><input id="cmd" autocomplete="off" spellcheck="false" aria-label="Type a command, or an answer for a running program"></form>
+      </div>
+      <div class="pbody" data-pb="terminal" hidden>
+        <div class="tterms" id="tterms"></div>
+        <div class="tbox" id="tbox"></div>
+      </div>
+      <div class="pbody" data-pb="problems" hidden><div class="plist" id="plist"></div></div>
+    </section>
+  </main>
+  <div class="split v" data-split="helper"></div>
+
+  <aside class="helper glass" id="helpBox" aria-label="Ember">
+    <div class="ember"><canvas id="emberBig" width="26" height="17" aria-hidden="true"></canvas><div class="bubble" id="bubble" aria-live="polite"></div></div>
+    <div class="htabs" role="tablist">
+      <button type="button" role="tab" id="tabWhat" aria-selected="true">What's this?</button>
+      <button type="button" role="tab" id="tabAsk" aria-selected="false">Ask</button>
+    </div>
+    <div class="hpane" id="whatPane"></div>
+    <div class="hpane" id="askPane" hidden><div class="chat" id="chat"></div></div>
+    <form class="ask" id="askForm" hidden>
+      <div class="chips" id="chips"></div>
+      <textarea id="askQ" rows="2" placeholder="Ask Ember anything about your code" aria-label="Your question for Ember"></textarea>
+      <div class="send"><span class="grow" id="askModel"></span><button class="btn go" type="submit" id="askGo">Ask</button></div>
+    </form>
+  </aside>
+
+  <footer class="status" id="status">
+    <button type="button" class="pill" id="stBranch" hidden></button>
+    <button type="button" class="pill" id="stSync" hidden></button>
+    <button type="button" class="pill" id="stProblems"></button>
+    <span class="grow" id="stMsg"></span>
+    <button type="button" class="pill" id="stPos"></button>
+    <button type="button" class="pill" id="stIndent"></button>
+    <button type="button" class="pill" id="stLang"></button>
+    <span class="pill quiet" id="stSaved"></span>
+    <button type="button" class="pill" id="stAi" title="Which AI Ember uses"></button>
+    <button type="button" class="pill" id="stTheme" title="Colours"></button>
+    <button type="button" class="pill" id="stKeys" title="Keys">?</button>
+  </footer>
+</div>
+
+<div class="modal" id="modal" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<div class="tip" id="tip" hidden></div>
+<div class="drop" id="drop" hidden><div><span data-icon="upload"></span><p>Drop to add these files to <b id="dropWhere"></b></p></div></div>
+
+<script>window.DEN = window.__denConfig();</script>
+<script type="dice/later" data-src="static/forest.js"></script>
+<script type="dice/later" data-src="static/icons.js"></script>
+<script type="dice/later" data-src="static/highlight.js"></script>
+<script type="dice/later" data-src="static/help.js"></script>
+<script type="dice/later" data-src="static/diff.js"></script>
+<script type="dice/later" data-src="static/editor.js"></script>
+<script type="dice/later" data-src="static/term.js"></script>
+<script type="dice/later" data-src="static/den.js"></script>
+<script type="dice/later" data-src="static/views.js"></script>
+</body>
+</html>

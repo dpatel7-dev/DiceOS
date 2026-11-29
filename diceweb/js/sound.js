@@ -122,10 +122,16 @@
     { id: 'snow', name: 'Snow Day', bpm: 92, root: 64, mode: 'major', prog: [0, 5, 3, 4], arp: true, bells: true, kick: 'lazy', c: '#eef4fa' },
   ];
   M.songs = [];       // your own songs: {id, name, blob}
-  M.now = null;       // {kind: 'radio'|'song', i, name, playing}
+  // what's playing: Dice Radio and your songs here (R.now), or another player Dice knows (hum, through M.source)
+  const R = { now: null };   // {kind: 'radio'|'song', i, name, playing}
+  M.source = null;           // { now() → {kind, name, by, c, playing} or null, toggle(), next(), prev(), pause(), progress() }
+  const ext = () => { try { return M.source && M.source.now ? M.source.now() : null; } catch (e) { return null; } };
+  Object.defineProperty(M, 'now', { configurable: true, get() { const e = ext(); return e && (e.playing || !(R.now && R.now.playing)) ? e : R.now; } });
+  const extOn = () => { const e = ext(); return !!e && M.now === e; };
   const listeners = new Set();
   M.on = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
   const tell = () => listeners.forEach((fn) => { try { fn(M.now); } catch (e) { /* ignore */ } });
+  M.tell = tell; // (another player says something changed)
 
   // Writes a song from a track's settings: a melody for A and B sections that
   // follows the chords, a bass line, arpeggios and drums.
@@ -227,6 +233,7 @@
   M.play = function (kind, i) {
     S.unlock();
     if (!ctx) return;
+    const e = ext(); if (e && e.playing && M.source.pause) M.source.pause(); // one thing plays at a time
     stopRadio();
     if (audio) audio.pause();
     if (kind === 'radio') {
@@ -234,7 +241,7 @@
       song = Object.assign({ tr }, compose(tr));
       step = 0; bars = 0; nextAt = ctx.currentTime + 0.08;
       sched = setInterval(tick, 25); tick();
-      M.now = { kind, i: M.RADIO.indexOf(tr), name: tr.name, by: 'Dice Radio', c: tr.c, playing: true, started: Date.now() };
+      R.now = { kind, i: M.RADIO.indexOf(tr), name: tr.name, by: 'Dice Radio', c: tr.c, playing: true, started: Date.now() };
     } else {
       const sng = M.songs[(i + M.songs.length) % M.songs.length];
       if (!sng) return;
@@ -242,34 +249,35 @@
       if (lastUrl) URL.revokeObjectURL(lastUrl);
       lastUrl = URL.createObjectURL(sng.blob);
       a.src = lastUrl; a.play().catch(() => {});
-      M.now = { kind, i: M.songs.indexOf(sng), name: sng.name, by: 'Your songs', c: '#d39cf5', playing: true };
+      R.now = { kind, i: M.songs.indexOf(sng), name: sng.name, by: 'Your songs', c: '#d39cf5', playing: true };
     }
     tell();
   };
   M.pause = function () {
-    if (!M.now) return;
-    if (M.now.kind === 'radio') { if (sched) { clearInterval(sched); sched = null; } }
+    if (!R.now) return;
+    if (R.now.kind === 'radio') { if (sched) { clearInterval(sched); sched = null; } }
     else if (audio) audio.pause();
-    M.now.playing = false; tell();
+    R.now.playing = false; tell();
   };
   M.resume = function () {
-    if (!M.now) return M.play('radio', 0);
+    if (!R.now) return M.play('radio', 0);
     S.unlock();
-    if (M.now.kind === 'radio') { if (!song) return M.play('radio', M.now.i); nextAt = ctx.currentTime + 0.05; if (!sched) sched = setInterval(tick, 25); }
+    if (R.now.kind === 'radio') { if (!song) return M.play('radio', R.now.i); nextAt = ctx.currentTime + 0.05; if (!sched) sched = setInterval(tick, 25); }
     else if (audio) audio.play().catch(() => {});
-    M.now.playing = true; tell();
+    R.now.playing = true; tell();
   };
-  M.toggle = () => (M.now && M.now.playing ? M.pause() : M.resume());
-  M.next = () => M.play(M.now ? M.now.kind : 'radio', M.now ? M.now.i + 1 : 0);
-  M.prev = () => M.play(M.now ? M.now.kind : 'radio', M.now ? M.now.i - 1 : 0);
-  M.stop = () => { stopRadio(); if (audio) audio.pause(); M.now = null; tell(); };
-  M.progress = () => (M.now && M.now.kind === 'song' && audio && audio.duration ? { t: audio.currentTime, d: audio.duration } : null);
+  M.toggle = () => (extOn() ? M.source.toggle() : R.now && R.now.playing ? M.pause() : M.resume());
+  M.next = () => (extOn() ? M.source.next() : M.play(R.now ? R.now.kind : 'radio', R.now ? R.now.i + 1 : 0));
+  M.prev = () => (extOn() ? M.source.prev() : M.play(R.now ? R.now.kind : 'radio', R.now ? R.now.i - 1 : 0));
+  M.stop = () => { if (extOn() && M.source.pause) M.source.pause(); stopRadio(); if (audio) audio.pause(); R.now = null; tell(); };
+  M.progress = () => (extOn() ? (M.source.progress ? M.source.progress() : null) : R.now && R.now.kind === 'song' && audio && audio.duration ? { t: audio.currentTime, d: audio.duration } : null);
+  M.radioPause = () => { if (R.now && R.now.playing) M.pause(); };
   M.seek = (frac) => { if (audio && audio.duration) audio.currentTime = frac * audio.duration; };
 
   // How loud each part of the sound is right now, low to high, for pictures that dance.
   let freq = null, lastBass = 0, beatAt = 0;
   M.levels = function (n) {
-    if (!analyser || !M.now || !M.now.playing) return null;
+    if (!analyser || !R.now || !R.now.playing) return null;
     if (!freq) freq = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(freq);
     const out = [], top = freq.length * 0.7;
@@ -282,7 +290,7 @@
   };
   // A beat: the low notes suddenly getting louder.
   M.beat = function () {
-    if (!analyser || !M.now || !M.now.playing) return { bass: 0, hit: false };
+    if (!analyser || !R.now || !R.now.playing) return { bass: 0, hit: false };
     if (!freq) freq = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(freq);
     const hz = ctx.sampleRate / analyser.fftSize;
@@ -324,7 +332,7 @@
       .catch(() => { M.songs = M.songs.concat(items); tell(); return items.length; });
   };
   M.remove = function (id) {
-    if (M.now && M.now.kind === 'song' && M.songs[M.now.i] && M.songs[M.now.i].id === id) M.stop();
+    if (R.now && R.now.kind === 'song' && M.songs[R.now.i] && M.songs[R.now.i].id === id) M.stop();
     return tx('readwrite', (st) => st.delete(id)).then(() => M.load()).catch(() => { M.songs = M.songs.filter((s) => s.id !== id); tell(); });
   };
   M.clear = () => tx('readwrite', (st) => st.clear()).then(() => M.load()).catch(() => {});

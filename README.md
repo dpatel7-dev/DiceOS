@@ -89,6 +89,13 @@ Open Inputs from Quick access, the Dice Bar, or the end of TV channels.
 - **The keyboard and mouse too:** Get Deskflow (in Inputs) shares them with the other computer over your network.
 - Give any input a name of your own (X on it): "Work laptop". Deuce knows it: "switch to my work laptop".
 
+## DiceLink: your Dice PC from anywhere
+
+Open DiceLink and turn it on. On your laptop (Mac, Windows or Linux), install the `dicelink` terminal app and pair it with the code DiceLink shows; then `dicelink` opens this PC in a window, from anywhere in the world: a sharp picture with sound, and your laptop's keyboard and mouse (diced makes a virtual keyboard and mouse for them, through uinput).
+
+- **Waking it:** a Dice PC in standby wakes by itself when your laptop connects. One that's really off needs Wake-on-LAN (turn it on in the PC's BIOS, and DiceLink turns it on in the network card) and another Dice device left on at home, like a Raspberry Pi, with **Help wake another Dice PC** on: it hears the laptop and sends the wake-up.
+- Everything that passes through the website is sealed with the pairing code; the picture goes straight between the PC and the laptop.
+
 ## Changing things after installing
 
 Settings, **This computer**: the computer's name, time zone, keyboard, Wi-Fi country, SSH and automatic updates. **Use a dice.json** applies one now (one from the website, or saved from another DiceOS); **Save as dice.json** puts this computer's settings in Downloads (without passwords) to set up another the same way. From Terminal: `sudo /opt/dice/bin/dice-boot --apply dice.json`.
