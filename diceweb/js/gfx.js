@@ -298,7 +298,7 @@
   };
   // ---- The Dice family's marks: DiceOS, DiceWeb, DiceTV, Dice Home, Dice Cloud, Dice Emulator ----
   // Each is the logo die inside the thing it is (a window, a TV, a house, a cloud, a screen).
-  const PRODUCTS = { os: '#d3d7e0', web: '#5a6cf0', tv: '#7a4fd8', home: '#2f9e6e', cloud: '#3a9be8', emulator: '#e0753a' };
+  const PRODUCTS = { os: '#d3d7e0', web: '#5a6cf0', tv: '#7a4fd8', home: '#2f9e6e', cloud: '#3a9be8', emulator: '#e0753a', link: '#4f7fe0' };
   G.PRODUCTS = PRODUCTS;
   const products = new Map();
   G.productIcon = function (id, size) {
@@ -321,6 +321,7 @@
       else if (id === 'home') { g.fillStyle = white; g.beginPath(); g.moveTo(32 * u, 8 * u); g.lineTo(57 * u, 29 * u); g.lineTo(52 * u, 29 * u); g.lineTo(52 * u, 55 * u); g.lineTo(12 * u, 55 * u); g.lineTo(12 * u, 29 * u); g.lineTo(7 * u, 29 * u); g.closePath(); g.fill(); box = [21, 28, 22]; }
       else if (id === 'cloud') { g.fillStyle = white; g.beginPath(); g.arc(23 * u, 37 * u, 12 * u, 0, 7); g.arc(35 * u, 29 * u, 15 * u, 0, 7); g.arc(46 * u, 38 * u, 11 * u, 0, 7); g.fill(); g.fillRect(14 * u, 37 * u, 36 * u, 12 * u); g.beginPath(); g.arc(14 * u, 43 * u, 6 * u, 0, 7); g.arc(50 * u, 43 * u, 6 * u, 0, 7); g.fill(); box = [22, 22, 20]; }
       else if (id === 'emulator') { round(6 * u, 14 * u, 52 * u, 36 * u, 6 * u); g.fillStyle = white; g.fill(); g.fillStyle = mix(tile, '#ffffff', 0.82); round(10 * u, 18 * u, 40 * u, 28 * u, 3 * u); g.fill(); g.fillStyle = tile; g.beginPath(); g.arc(54 * u, 32 * u, 1.8 * u, 0, 7); g.fill(); g.setLineDash([3 * u, 3 * u]); g.strokeStyle = soft; g.lineWidth = 1.5 * u; round(2 * u, 10 * u, 60 * u, 44 * u, 9 * u); g.stroke(); g.setLineDash([]); box = [19, 21, 22]; }
+      else if (id === 'link') { g.strokeStyle = white; g.lineWidth = 4 * u; for (const [rr, a] of [[11, 0.96], [20, 0.6], [29, 0.32]]) { g.globalAlpha = a; g.beginPath(); g.arc(17 * u, 47 * u, rr * u, -Math.PI / 2 + 0.12, -0.12); g.stroke(); } g.globalAlpha = 1; box = [31, 11, 24]; }
       const want = box[2] * u, k = Math.max(1, Math.floor(want / 16)), n = want < 16 ? Math.max(8, Math.round(want)) : 16 * k;
       const die = G.die(want < 16 && id !== 'os' ? n : 16, null, { key: 'product' + (want < 16 && id !== 'os' ? n : 16) });
       g.imageSmoothingEnabled = false;
