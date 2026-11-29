@@ -48,7 +48,7 @@ fi
 #  speech-dispatcher and espeak-ng let Deuce talk, python3-venv is for Deuce's ears, and
 #  libwidevinecdm0 is the video protection Netflix, Disney+ and the rest need to play, and
 #  ddcutil switches a PC's screen to its other inputs, for Inputs)
-for p in flatpak xwayland wlopm mpv speech-dispatcher espeak-ng python3-venv libwidevinecdm0 ddcutil; do apt-cache show "$p" >/dev/null 2>&1 && PKGS="$PKGS $p"; done
+for p in flatpak xwayland wlopm mpv speech-dispatcher espeak-ng python3-venv libwidevinecdm0 ddcutil ethtool; do apt-cache show "$p" >/dev/null 2>&1 && PKGS="$PKGS $p"; done
 # shellcheck disable=SC2086
 apt-get install -y --no-install-recommends $PKGS
 # (screens answer ddcutil through the i2c-dev driver: load it now and at every start)

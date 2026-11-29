@@ -1445,6 +1445,7 @@ class System:
         self.shield = Shield(settings_path)
         self.answers = Answers(settings_path)
         self.brain = Brain(settings_path)
+        self.link = LinkHost()
         self.standby_on = False
 
     # -- status --
@@ -2702,6 +2703,312 @@ class Files:
 
 
 # ---------------------------------------------------------------------------
+# ---- DiceLink: this PC from anywhere ------------------------------------------------------------
+# DiceWeb's DiceLink app shows the screen to your laptop (WebRTC) and does the rest here:
+#   the keys and the mouse from the laptop, typed into DiceOS through a virtual keyboard and mouse (uinput),
+#   Wake-on-LAN: this PC's network card and whether it listens for it, and waking another PC (for a
+#   laptop far away that rang the doorbell; DiceWeb hears it at the website and asks here).
+
+# Linux key numbers (linux/input-event-codes.h), by the name a browser gives each key (KeyboardEvent.code)
+LINK_KEYS = {
+    'Escape': 1, 'Digit1': 2, 'Digit2': 3, 'Digit3': 4, 'Digit4': 5, 'Digit5': 6, 'Digit6': 7, 'Digit7': 8, 'Digit8': 9, 'Digit9': 10, 'Digit0': 11,
+    'Minus': 12, 'Equal': 13, 'Backspace': 14, 'Tab': 15, 'KeyQ': 16, 'KeyW': 17, 'KeyE': 18, 'KeyR': 19, 'KeyT': 20, 'KeyY': 21, 'KeyU': 22, 'KeyI': 23,
+    'KeyO': 24, 'KeyP': 25, 'BracketLeft': 26, 'BracketRight': 27, 'Enter': 28, 'ControlLeft': 29, 'KeyA': 30, 'KeyS': 31, 'KeyD': 32, 'KeyF': 33,
+    'KeyG': 34, 'KeyH': 35, 'KeyJ': 36, 'KeyK': 37, 'KeyL': 38, 'Semicolon': 39, 'Quote': 40, 'Backquote': 41, 'ShiftLeft': 42, 'Backslash': 43,
+    'KeyZ': 44, 'KeyX': 45, 'KeyC': 46, 'KeyV': 47, 'KeyB': 48, 'KeyN': 49, 'KeyM': 50, 'Comma': 51, 'Period': 52, 'Slash': 53, 'ShiftRight': 54,
+    'NumpadMultiply': 55, 'AltLeft': 56, 'Space': 57, 'CapsLock': 58, 'F1': 59, 'F2': 60, 'F3': 61, 'F4': 62, 'F5': 63, 'F6': 64, 'F7': 65, 'F8': 66,
+    'F9': 67, 'F10': 68, 'NumLock': 69, 'ScrollLock': 70, 'Numpad7': 71, 'Numpad8': 72, 'Numpad9': 73, 'NumpadSubtract': 74, 'Numpad4': 75,
+    'Numpad5': 76, 'Numpad6': 77, 'NumpadAdd': 78, 'Numpad1': 79, 'Numpad2': 80, 'Numpad3': 81, 'Numpad0': 82, 'NumpadDecimal': 83,
+    'IntlBackslash': 86, 'F11': 87, 'F12': 88, 'NumpadEnter': 96, 'ControlRight': 97, 'NumpadDivide': 98, 'PrintScreen': 99, 'AltRight': 100,
+    'Home': 102, 'ArrowUp': 103, 'PageUp': 104, 'ArrowLeft': 105, 'ArrowRight': 106, 'End': 107, 'ArrowDown': 108, 'PageDown': 109,
+    'Insert': 110, 'Delete': 111, 'AudioVolumeMute': 113, 'AudioVolumeDown': 114, 'AudioVolumeUp': 115, 'Pause': 119, 'MetaLeft': 125,
+    'MetaRight': 126, 'ContextMenu': 127, 'MediaPlayPause': 164, 'MediaTrackNext': 163, 'MediaTrackPrevious': 165, 'MediaStop': 166,
+}
+# typing a whole paragraph: each character as a key (and Shift), on a US keyboard
+_LINK_PLAIN = dict(zip('abcdefghijklmnopqrstuvwxyz', ['Key' + c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']))
+_LINK_PLAIN.update({'1': 'Digit1', '2': 'Digit2', '3': 'Digit3', '4': 'Digit4', '5': 'Digit5', '6': 'Digit6', '7': 'Digit7', '8': 'Digit8', '9': 'Digit9', '0': 'Digit0',
+                    ' ': 'Space', '\n': 'Enter', '\t': 'Tab', '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight', ';': 'Semicolon', "'": 'Quote',
+                    '`': 'Backquote', '\\': 'Backslash', ',': 'Comma', '.': 'Period', '/': 'Slash'})
+_LINK_SHIFT = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZ', ['Key' + c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']))
+_LINK_SHIFT.update({'!': 'Digit1', '@': 'Digit2', '#': 'Digit3', '$': 'Digit4', '%': 'Digit5', '^': 'Digit6', '&': 'Digit7', '*': 'Digit8', '(': 'Digit9', ')': 'Digit0',
+                    '_': 'Minus', '+': 'Equal', '{': 'BracketLeft', '}': 'BracketRight', ':': 'Semicolon', '"': 'Quote', '~': 'Backquote', '|': 'Backslash',
+                    '<': 'Comma', '>': 'Period', '?': 'Slash'})
+EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
+BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
+REL_HWHEEL, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES = 6, 8, 11, 12
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT, UI_SET_ABSBIT, UI_DEV_CREATE, UI_DEV_DESTROY = 0x40045564, 0x40045565, 0x40045566, 0x40045567, 0x5501, 0x5502
+ABS_MAX = 32767
+
+
+def wol_packet(mac):
+    """Wake-on-LAN's "magic packet": six 0xFF bytes, then the MAC address sixteen times."""
+    raw = bytes.fromhex(re.sub(r'[^0-9a-fA-F]', '', mac or ''))
+    if len(raw) != 6:
+        raise ValueError('That isn\'t a network card\'s address (like a4:bb:6d:12:34:56).')
+    return b'\xff' * 6 + raw * 16
+
+
+def link_text_keys(text):
+    """A paragraph as key presses: [(code, shift)], skipping what a US keyboard can't type."""
+    out = []
+    for ch in str(text)[:2000]:
+        if ch in _LINK_PLAIN:
+            out.append((_LINK_PLAIN[ch], False))
+        elif ch in _LINK_SHIFT:
+            out.append((_LINK_SHIFT[ch], True))
+    return out
+
+
+class LinkInput:
+    """A virtual mouse (pointing anywhere on the screen at once, like a tablet) and keyboard."""
+
+    def __init__(self, dev='/dev/uinput'):
+        self.dev = dev
+        self.mouse = self.keys = None
+        self.held = set()
+        self.wheel = [0.0, 0.0]
+
+    @staticmethod
+    def available(dev='/dev/uinput'):
+        return os.path.exists(dev) and os.access(dev, os.W_OK)
+
+    def _make(self, name, setup):
+        import fcntl
+        fd = os.open(self.dev, os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            setup(fd, fcntl)
+            absmax = [0] * 64
+            absmin = [0] * 64
+            if name.endswith('pointer'):
+                absmax[0] = absmax[1] = ABS_MAX
+            # struct uinput_user_dev: name[80], input_id (bustype, vendor, product, version), ff_effects_max, absmax/min/fuzz/flat[64]
+            data = struct.pack('80sHHHHi', name.encode()[:79], 0x06, 0x1d1c, 0x4c4b, 1, 0) + struct.pack('64i', *absmax) + struct.pack('64i', *absmin) + struct.pack('64i', *([0] * 64)) * 2
+            os.write(fd, data)
+            fcntl.ioctl(fd, UI_DEV_CREATE)
+        except OSError:
+            os.close(fd)
+            raise
+        return fd
+
+    def open(self):
+        if self.mouse is not None:
+            return
+        if not os.path.exists(self.dev):
+            run(['modprobe', 'uinput'])
+        def mouse(fd, fcntl):
+            for ev in (EV_KEY, EV_ABS, EV_REL, EV_SYN):
+                fcntl.ioctl(fd, UI_SET_EVBIT, ev)
+            for b in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
+                fcntl.ioctl(fd, UI_SET_KEYBIT, b)
+            for a in (0, 1):
+                fcntl.ioctl(fd, UI_SET_ABSBIT, a)
+            for r in (REL_WHEEL, REL_HWHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES):
+                fcntl.ioctl(fd, UI_SET_RELBIT, r)
+        def keyboard(fd, fcntl):
+            for ev in (EV_KEY, EV_SYN):
+                fcntl.ioctl(fd, UI_SET_EVBIT, ev)
+            for k in sorted(set(LINK_KEYS.values())):
+                fcntl.ioctl(fd, UI_SET_KEYBIT, k)
+        self.mouse = self._make('DiceLink pointer', mouse)
+        self.keys = self._make('DiceLink keyboard', keyboard)
+
+    def _emit(self, fd, events):
+        now = time.time()
+        sec, usec = int(now), int((now % 1) * 1e6)
+        data = b''.join(struct.pack('llHHi', sec, usec, t, c, v) for t, c, v in events + [(EV_SYN, 0, 0)])
+        os.write(fd, data)
+
+    def handle(self, m):
+        """One message from the laptop: {t: m|b|w|k|txt, ...}."""
+        t = m.get('t')
+        if t in ('m', 'b') and m.get('x') is not None:
+            x = int(max(0.0, min(1.0, float(m.get('x', 0)))) * ABS_MAX)
+            y = int(max(0.0, min(1.0, float(m.get('y', 0)))) * ABS_MAX)
+            self._emit(self.mouse, [(EV_ABS, 0, x), (EV_ABS, 1, y)])
+        if t == 'b':
+            btn = (BTN_LEFT, BTN_MIDDLE, BTN_RIGHT)[int(m.get('b', 0)) % 3]
+            self._emit(self.mouse, [(EV_KEY, btn, 1 if m.get('d') else 0)])
+        elif t == 'w':
+            # browsers count in pixels: 120 hi-res units are one notch (about 100 pixels)
+            dy, dx = -float(m.get('dy', 0)), float(m.get('dx', 0))
+            ev = []
+            if dy:
+                ev.append((EV_REL, REL_WHEEL_HI_RES, int(dy * 1.2)))
+                self.wheel[1] += dy
+                notches = int(self.wheel[1] / 100)
+                if notches:
+                    ev.append((EV_REL, REL_WHEEL, notches))
+                    self.wheel[1] -= notches * 100
+            if dx:
+                ev.append((EV_REL, REL_HWHEEL_HI_RES, int(dx * 1.2)))
+                self.wheel[0] += dx
+                notches = int(self.wheel[0] / 100)
+                if notches:
+                    ev.append((EV_REL, REL_HWHEEL, notches))
+                    self.wheel[0] -= notches * 100
+            if ev:
+                self._emit(self.mouse, ev)
+        elif t == 'k':
+            code = LINK_KEYS.get(str(m.get('c', '')))
+            if code is None:
+                return
+            d = int(m.get('d', 0))
+            if d == 0:
+                self.held.discard(code)
+            else:
+                self.held.add(code)
+            self._emit(self.keys, [(EV_KEY, code, d)])
+        elif t == 'txt':
+            shift = LINK_KEYS['ShiftLeft']
+            for name, up in link_text_keys(m.get('s', '')):
+                k = LINK_KEYS[name]
+                self._emit(self.keys, ([(EV_KEY, shift, 1)] if up else []) + [(EV_KEY, k, 1)])
+                self._emit(self.keys, [(EV_KEY, k, 0)] + ([(EV_KEY, shift, 0)] if up else []))
+                time.sleep(0.004)
+
+    def close(self):
+        import fcntl
+        # nothing stays held down when the laptop goes
+        for code in list(self.held):
+            try:
+                self._emit(self.keys, [(EV_KEY, code, 0)])
+            except OSError:
+                pass
+        self.held.clear()
+        for fd in (self.mouse, self.keys):
+            if fd is not None:
+                try:
+                    fcntl.ioctl(fd, UI_DEV_DESTROY)
+                except OSError:
+                    pass
+                os.close(fd)
+        self.mouse = self.keys = None
+
+
+class LinkHost:
+    """This PC's network card, for Wake-on-LAN, and waking other PCs."""
+
+    def __init__(self, net='/sys/class/net'):
+        self.net = net
+
+    def card(self):
+        """The wired network card if there is one (Wake-on-LAN needs a cable), else the one in use."""
+        found = []
+        try:
+            names = sorted(os.listdir(self.net))
+        except OSError:
+            names = []
+        for name in names:
+            base = os.path.join(self.net, name)
+            if name == 'lo' or not os.path.exists(os.path.join(base, 'device')):
+                continue
+            mac = read(os.path.join(base, 'address'), '').strip()
+            if not mac or mac == '00:00:00:00:00:00':
+                continue
+            wired = not os.path.exists(os.path.join(base, 'wireless')) and not os.path.exists(os.path.join(base, 'phy80211'))
+            up = read(os.path.join(base, 'operstate'), '').strip() == 'up'
+            found.append((not wired, not up, name, mac, wired))
+        if not found:
+            return None
+        found.sort()
+        _, _, name, mac, wired = found[0]
+        return {'iface': name, 'mac': mac, 'wired': wired}
+
+    def state(self):
+        c = self.card()
+        out = {'ok': True, 'input': LinkInput.available() or os.path.exists('/dev/uinput') or os.getuid() == 0, 'card': c, 'wol': 'unknown'}
+        if c and shutil.which('ethtool'):
+            try:
+                r = subprocess.run(['ethtool', c['iface']], capture_output=True, text=True, timeout=4)
+                m = re.search(r'^\s*Wake-on:\s*(\S+)', r.stdout, re.M)
+                s = re.search(r'^\s*Supports Wake-on:\s*(\S+)', r.stdout, re.M)
+                if m:
+                    out['wol'] = 'on' if 'g' in m.group(1) else 'off'
+                if s and 'g' not in s.group(1):
+                    out['wol'] = 'unsupported'
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return out
+
+    def wol_on(self):
+        c = self.card()
+        if not c:
+            return {'ok': False, 'error': 'No network card found.'}
+        if not shutil.which('ethtool'):
+            return {'ok': False, 'error': 'ethtool isn\'t installed (sudo apt install ethtool).'}
+        code, _ = run(['ethtool', '-s', c['iface'], 'wol', 'g'])
+        return {'ok': code == 0, 'error': None if code == 0 else 'This network card won\'t listen for Wake-on-LAN. Turn it on in the BIOS (Wake on LAN, or Power on by PCI-E).'}
+
+    def wake(self, mac, ip=None):
+        """Send the magic packet to every network this computer is on, a few times."""
+        import socket as so
+        pkt = wol_packet(mac)
+        sent = 0
+        targets = ['255.255.255.255']
+        if ip and re.fullmatch(r'\d+\.\d+\.\d+\.\d+', str(ip)):
+            targets.append(str(ip))
+        for addr in self.broadcasts():
+            if addr not in targets:
+                targets.append(addr)
+        s = so.socket(so.AF_INET, so.SOCK_DGRAM)
+        try:
+            s.setsockopt(so.SOL_SOCKET, so.SO_BROADCAST, 1)
+            for _ in range(3):
+                for t in targets:
+                    for port in (9, 7):
+                        try:
+                            s.sendto(pkt, (t, port))
+                            sent += 1
+                        except OSError:
+                            pass
+                time.sleep(0.15)
+        finally:
+            s.close()
+        return {'ok': sent > 0, 'sent': sent}
+
+    def broadcasts(self):
+        out = []
+        try:
+            r = subprocess.run(['ip', '-4', '-o', 'addr', 'show'], capture_output=True, text=True, timeout=3)
+            for m in re.finditer(r'\bbrd\s+(\d+\.\d+\.\d+\.\d+)', r.stdout):
+                if m.group(1) not in out:
+                    out.append(m.group(1))
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return out
+
+
+def link_input_session(sock, inp):
+    """The laptop's keys and mouse, a JSON message per WebSocket frame, until it goes."""
+    try:
+        inp.open()
+    except OSError as e:
+        sock.sendall(ws_frame(json.dumps({'ok': False, 'error': 'DiceOS can\'t make a virtual keyboard here (%s).' % e.strerror}).encode(), 0x1))
+        return
+    sock.sendall(ws_frame(b'{"ok":true}', 0x1))
+    try:
+        while True:
+            op, data = ws_read(sock)
+            if op is None or op == 0x8:
+                break
+            if op == 0x9:
+                sock.sendall(ws_frame(data, 0xA))
+                continue
+            if op not in (0x1, 0x2):
+                continue
+            try:
+                m = json.loads(data.decode('utf-8'))
+            except ValueError:
+                continue
+            if isinstance(m, dict):
+                try:
+                    inp.handle(m)
+                except (OSError, ValueError, TypeError):
+                    pass
+    finally:
+        inp.close()
+
+
 # a real Terminal: a shell in a pseudo-terminal, over a WebSocket
 
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -2932,6 +3239,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/api/'):
             if path == '/api/term':
                 return self.terminal(q)
+            if path == '/api/link/input':
+                return self.link_input(q)
             if not self.trusted():
                 return self.fail(403, 'Not allowed.')
             return self.api_get(path, q)
@@ -3010,6 +3319,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.remote.scan())
         if path == '/api/device':
             return self.send(200, device_info(self.server.settings_path))
+        if path == '/api/link':  # DiceLink: this PC's network card, Wake-on-LAN, the virtual keyboard
+            return self.send(200, sysm.link.state())
         if path == '/api/kvm':  # everything Dice can switch to: the TV's HDMI things, and a PC's screens' inputs
             cec = sysm.remote.scan() if sysm.remote.available else {'ok': False, 'error': sysm.remote.why or 'No HDMI-CEC here.', 'devices': []}
             return self.send(200, {'ok': True, 'cec': cec, 'monitors': sysm.monitors.list(q.get('fresh') == '1')})
@@ -3191,6 +3502,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.screenshot())
         if path == '/api/remote':
             return self.send(200, sysm.remote.send(str(b.get('cmd') or '')))
+        if path == '/api/link':
+            act = str(b.get('action') or '')
+            if act == 'wol-on':
+                return self.send(200, sysm.link.wol_on())
+            if act == 'wake':
+                return self.send(200, sysm.link.wake(str(b.get('mac') or ''), b.get('ip')))
+            return self.fail(400, 'Unknown action.')
         if path == '/api/update':
             return self.send(200, sysm.update())
         if path == '/api/password':
@@ -3268,6 +3586,23 @@ class Handler(BaseHTTPRequestHandler):
                 remote.subs.discard(q)
             self.close_connection = True
 
+    def link_input(self, q):
+        # DiceLink: the laptop's keys and mouse, from DiceWeb (which got them over WebRTC)
+        if self.headers.get('Upgrade', '').lower() != 'websocket' or not self.trusted(q.get('token')):
+            return self.fail(403, 'Not allowed.')
+        key = self.headers.get('Sec-WebSocket-Key', '')
+        self.send_response(101)
+        self.send_header('Upgrade', 'websocket')
+        self.send_header('Connection', 'Upgrade')
+        self.send_header('Sec-WebSocket-Accept', ws_accept(key))
+        self.end_headers()
+        self.wfile.flush()
+        self.close_connection = True
+        try:
+            link_input_session(self.connection, LinkInput())
+        except OSError:
+            pass
+
     def terminal(self, q):
         if self.headers.get('Upgrade', '').lower() != 'websocket' or not self.trusted(q.get('token')):
             return self.fail(403, 'Not allowed.')
@@ -3316,7 +3651,9 @@ NoDisplay=true
 """
 WEB_TYPES = ('x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', 'application/xhtml+xml')
 # Chromium's windows on DiceOS are SereneTab's: its new tab page, no asking to be the default browser
+# (and DiceLink: the desktop can show itself to your laptop without someone at the PC pressing a button)
 CHROMIUM_POLICY = {'NewTabPageLocation': 'http://127.0.0.1:7070/?serene=1', 'HomepageLocation': 'http://127.0.0.1:7070/?serene=1', 'ShowHomeButton': True,
+                   'ScreenCaptureWithoutGestureAllowedForOrigins': ['http://127.0.0.1:7070'], 'TabCaptureAllowedByOrigins': ['http://127.0.0.1:7070'],
                    'DefaultBrowserSettingEnabled': False, 'PromotionalTabsEnabled': False, 'MetricsReportingEnabled': False}
 
 
@@ -3425,6 +3762,8 @@ def ensure_system_files(root=ROOT, etc='/etc', share=None):
     try:
         changed |= put(os.path.join(share, 'applications', 'serenetab.desktop'), (SERENETAB_DESKTOP % opener).encode())
         changed |= put(os.path.join(etc, 'chromium', 'policies', 'managed', 'dice-serenetab.json'), (json.dumps(CHROMIUM_POLICY, indent=2) + '\n').encode())
+        # DiceLink's virtual keyboard and mouse, from the start
+        changed |= put(os.path.join(etc, 'modules-load.d', 'dicelink.conf'), b'uinput\n')
         mime = os.path.join(etc, 'xdg', 'mimeapps.list')
         changed |= put(mime, with_defaults(read(mime)).encode())
     except OSError:

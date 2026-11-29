@@ -73,6 +73,14 @@ class DicedTest(unittest.TestCase):
         code, out = self.req('GET', '/a.js', token=False)
         self.assertEqual((code, out), (200, b'var a = 1;'))
 
+    def test_dicelink_state(self):
+        code, out = self.j('GET', '/api/link')
+        self.assertEqual(code, 200)
+        self.assertIn('wol', out)
+        self.assertEqual(self.j('POST', '/api/link', {'action': 'wake', 'mac': 'nope'})[0], 400)
+        self.assertEqual(self.j('POST', '/api/link', {'action': 'dance'})[0], 400)
+        self.assertEqual(self.req('GET', '/api/link/input?token=wrong')[0], 403)
+
     def test_outsiders_are_refused(self):
         self.assertEqual(self.req('GET', '/api/status', token=False)[0], 403)
         self.assertEqual(self.req('GET', '/api/status', host='evil.example:7070')[0], 403)
@@ -768,6 +776,86 @@ class DicedTest(unittest.TestCase):
         self.assertIn(b'dice-42', got)
         s.close()
 
+
+
+class DiceLinkTest(unittest.TestCase):
+    def test_magic_packet(self):
+        p = diced.wol_packet('A4:BB:6D:12:34:56')
+        self.assertEqual(len(p), 102)
+        self.assertEqual(p[:6], b'\xff' * 6)
+        self.assertEqual(p[6:12], bytes.fromhex('a4bb6d123456'))
+        self.assertEqual(p[-6:], bytes.fromhex('a4bb6d123456'))
+        self.assertEqual(diced.wol_packet('a4-bb-6d-12-34-56'), p)
+        with self.assertRaises(ValueError):
+            diced.wol_packet('not a mac')
+
+    def test_typing_a_paragraph(self):
+        keys = diced.link_text_keys('Hi! 42\n')
+        self.assertEqual(keys, [('KeyH', True), ('KeyI', False), ('Digit1', True), ('Space', False), ('Digit4', False), ('Digit2', False), ('Enter', False)])
+        self.assertEqual(diced.link_text_keys('\u00e9\u263a'), [])  # what a US keyboard can't type is skipped
+        for name, _ in diced.link_text_keys('The quick brown fox: {"jumps"} over <the> lazy dog? ~_+|'):
+            self.assertIn(name, diced.LINK_KEYS)
+
+    def test_the_wired_card_comes_first(self):
+        net = tempfile.mkdtemp()
+        def card(name, mac, wireless=False, up=True):
+            os.makedirs(os.path.join(net, name, 'device'))
+            if wireless:
+                os.makedirs(os.path.join(net, name, 'wireless'))
+            with open(os.path.join(net, name, 'address'), 'w') as f:
+                f.write(mac + '\n')
+            with open(os.path.join(net, name, 'operstate'), 'w') as f:
+                f.write('up\n' if up else 'down\n')
+        card('wlan0', 'aa:aa:aa:aa:aa:aa', wireless=True)
+        card('eth0', 'bb:bb:bb:bb:bb:bb', up=False)
+        os.makedirs(os.path.join(net, 'lo'))
+        self.assertEqual(diced.LinkHost(net).card(), {'iface': 'eth0', 'mac': 'bb:bb:bb:bb:bb:bb', 'wired': True})
+        shutil.rmtree(os.path.join(net, 'eth0'))
+        self.assertEqual(diced.LinkHost(net).card()['iface'], 'wlan0')
+        self.assertIsNone(diced.LinkHost(os.path.join(net, 'none')).card())
+        shutil.rmtree(net, ignore_errors=True)
+
+    def test_waking_sends_packets(self):
+        got = []
+        rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        rx.bind(('127.0.0.1', 0))
+        port = rx.getsockname()[1]
+        host = diced.LinkHost()
+        real = socket.socket.sendto
+        def sendto(sock, data, addr):
+            got.append((data, addr))
+            return len(data)
+        socket.socket.sendto = sendto
+        try:
+            r = host.wake('a4:bb:6d:12:34:56', '127.0.0.1')
+        finally:
+            socket.socket.sendto = real
+            rx.close()
+        self.assertTrue(r['ok'])
+        self.assertIn(('127.0.0.1', 9), [a for _, a in got])
+        self.assertTrue(all(d == diced.wol_packet('a4:bb:6d:12:34:56') for d, _ in got))
+        self.assertTrue(port)
+
+    def test_the_virtual_keyboard_speaks_linux(self):
+        # the events written for a key press: (time, EV_KEY, KEY_A, 1) then a SYN
+        inp = diced.LinkInput()
+        r, w = os.pipe()
+        inp.keys = w
+        inp.mouse = w
+        inp.handle({'t': 'k', 'c': 'KeyA', 'd': 1})
+        size = struct.calcsize('llHHi')
+        data = os.read(r, size * 2)
+        _, _, t, c, v = struct.unpack('llHHi', data[:size])
+        self.assertEqual((t, c, v), (diced.EV_KEY, 30, 1))
+        self.assertEqual(struct.unpack('llHHi', data[size:])[2:], (diced.EV_SYN, 0, 0))
+        self.assertEqual(inp.held, {30})
+        inp.handle({'t': 'm', 'x': 0.5, 'y': 1})
+        _, _, t, c, v = struct.unpack('llHHi', os.read(r, size * 3)[:size])
+        self.assertEqual((t, c, v), (diced.EV_ABS, 0, diced.ABS_MAX // 2))
+        inp.handle({'t': 'k', 'c': 'NoSuchKey', 'd': 1})  # ignored
+        inp.mouse = inp.keys = None
+        os.close(r)
+        os.close(w)
 
 
 class FakeOllama(threading.Thread):
