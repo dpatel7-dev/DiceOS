@@ -1,0 +1,90 @@
+#!/bin/bash
+# dice-rescue: what DiceOS does instead of a dead end when start-up goes wrong.
+#
+# When something needed for starting fails, Linux stops in "emergency mode". On
+# DiceOS (like Raspberry Pi OS) the system account is locked, so all it could say
+# was "Press Enter to continue", and pressing Enter just said it again. Instead,
+# DiceOS now (it runs just before that, from emergency.service):
+#  1. says plainly on the screen what happened,
+#  2. writes what went wrong to DICE-PROBLEM.txt on the card's bootfs drive (open
+#     it on any computer),
+#  3. tries to fix it (dice-repair) and restarts, up to twice.
+# A start that gets as far as the desktop resets the count (dice-boot).
+set -u
+export TERM=linux
+TRIES=/var/lib/dice/rescue-tries
+BOOT=/boot/firmware; [ -d "$BOOT" ] || BOOT=/boot
+
+mount -o remount,rw / 2>/dev/null
+mkdir -p /var/lib/dice
+n=$(cat "$TRIES" 2>/dev/null || echo 0); case "$n" in ''|*[!0-9]*) n=0;; esac
+n=$((n + 1)); echo "$n" > "$TRIES"
+
+printf '\033[2J\033[H\033[?25l'
+cat <<'EOF'
+
+
+    DiceOS couldn't finish starting up.
+
+    Nothing is lost. It's looking for the problem and will try to fix it.
+
+EOF
+
+# what failed, and the errors from this start-up
+FAILED=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}')
+{
+  echo "DiceOS couldn't finish starting up ($(date '+%A %e %B %Y, %H:%M'))."
+  echo "DiceOS $(cat /opt/dice/VERSION 2>/dev/null), try $n. $(tr -d '\0' < /proc/device-tree/model 2>/dev/null)"
+  echo
+  echo "What didn't start:"
+  if [ -n "$FAILED" ]; then echo "$FAILED" | sed 's/^/  /'; else echo "  (nothing is marked as failed)"; fi
+  echo
+  for u in $FAILED; do
+    echo "---- $u ----"
+    journalctl -b -u "$u" --no-pager -n 25 -o short-monotonic 2>/dev/null
+    echo
+  done
+  echo "---- errors while starting ----"
+  journalctl -b -p err --no-pager -n 60 -o short-monotonic 2>/dev/null
+  echo
+  echo "---- the disks ----"
+  lsblk -o NAME,SIZE,FSTYPE,PARTUUID,MOUNTPOINTS 2>/dev/null
+  echo
+  echo "---- /etc/fstab ----"
+  cat /etc/fstab 2>/dev/null
+} > /run/dice-problem.txt 2>&1
+
+echo "    What didn't start: $(echo $FAILED | sed 's/\.\(service\|mount\|target\)//g; s/ /, /g')"
+echo
+echo "    Fixing what it can..."
+{ echo; echo "---- what dice-repair did ----"; } >> /run/dice-problem.txt
+/opt/dice/bin/dice-repair 2>&1 | tee -a /run/dice-problem.txt | sed 's/^dice-repair: /      /'
+
+# the report on bootfs, where it can be read on another computer
+if mountpoint -q "$BOOT"; then
+  cp /run/dice-problem.txt "$BOOT/DICE-PROBLEM.txt" 2>/dev/null && sync && SAVED=1
+fi
+
+echo
+if [ "$n" -le 2 ]; then
+  [ "${SAVED:-0}" = 1 ] && echo "    (What went wrong is in DICE-PROBLEM.txt on the card's bootfs drive.)"
+  for s in 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1; do
+    printf '\r    Restarting in %2d seconds...  ' "$s"
+    sleep 1
+  done
+  echo
+  systemctl reboot
+  sleep 30
+else
+  cat <<'EOF'
+    DiceOS tried to fix this twice and still can't start.
+
+    Switch the Pi off, put its card in another computer, and open the drive
+    called bootfs. DICE-PROBLEM.txt there says what went wrong.
+    Writing DiceOS onto the card again with Raspberry Pi Imager fixes
+    almost anything (your files on the card would be lost).
+
+EOF
+  rm -f "$TRIES"
+fi
+exit 0

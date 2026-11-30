@@ -11,3 +11,10 @@ You can also put dice.json on a USB stick and plug that into the Pi.
 
 The user is "dice" and the password is "dice" until you change it
 (in dice.json, or in Settings on the Pi).
+
+The first start takes a minute or two and says "Setting up" under the
+turning die. There's nothing to press: it gets ready by itself.
+
+If Dice ever can't finish starting, it says so on the screen, tries to
+fix it and restarts. It also leaves DICE-PROBLEM.txt right here, next to
+this note, saying what went wrong.

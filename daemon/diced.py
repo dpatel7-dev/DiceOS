@@ -111,7 +111,9 @@ def desktop_user():
 def user_env(user):
     pw = pwd.getpwnam(user)
     run_dir = '/run/user/%d' % pw.pw_uid
-    env = {'HOME': pw.pw_dir, 'USER': user, 'LOGNAME': user, 'SHELL': pw.pw_shell or '/bin/bash',
+    # (Raspberry Pi OS's first user starts with no login shell: the Terminal still needs one)
+    shell = pw.pw_shell if pw.pw_shell and not pw.pw_shell.endswith(('/nologin', '/false')) else '/bin/bash'
+    env = {'HOME': pw.pw_dir, 'USER': user, 'LOGNAME': user, 'SHELL': shell,
            'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': os.environ.get('LANG', 'C.UTF-8'),
            'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}
     env['BROWSER'] = os.path.join(ROOT, 'bin', 'dice-open')  # links from any app open in SereneTab
@@ -3760,6 +3762,16 @@ def ensure_system_files(root=ROOT, etc='/etc', share=None):
                 changed = True
                 if real:
                     run(['systemctl', 'kill', '-s', 'HUP', 'systemd-logind'], timeout=10)
+    except OSError:
+        pass
+    # if start-up ever goes wrong: a plain message, DICE-PROBLEM.txt on bootfs, a repair and a
+    # restart (bin/dice-rescue), instead of a locked "Press Enter to continue"
+    try:
+        with open(os.path.join(root, 'system', 'emergency-dice.conf'), 'rb') as f:
+            if put(os.path.join(etc, 'systemd', 'system', 'emergency.service.d', 'dice.conf'), f.read()):
+                changed = True
+                if real:
+                    run(['systemctl', 'daemon-reload'], timeout=30)
     except OSError:
         pass
     opener = os.path.join(root, 'bin', 'dice-open')

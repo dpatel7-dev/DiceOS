@@ -83,7 +83,17 @@ mkdir -p /etc/systemd/logind.conf.d  # a remote's power button sleeps DiceOS ins
 install -m 644 /opt/dice/system/logind-dice.conf /etc/systemd/logind.conf.d/dice.conf
 systemctl kill -s HUP systemd-logind 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true
-systemctl enable dice.service dice-boot.service dice-update.timer
+systemctl enable dice.service dice-boot.service dice-update.timer dice-firstboot.service
+# if start-up ever goes wrong: say so plainly, write DICE-PROBLEM.txt, fix what it can and
+# restart (bin/dice-rescue), instead of a locked "Press Enter to continue"
+mkdir -p /etc/systemd/system/emergency.service.d
+install -m 644 /opt/dice/system/emergency-dice.conf /etc/systemd/system/emergency.service.d/dice.conf
+# Raspberry Pi OS ships its first user with no login shell until its own wizard runs
+# (DiceOS replaces it): the Terminal and the terminal apps need one
+WHO1000=$(getent passwd 1000 | cut -d: -f1 || true)
+if [ -n "$WHO1000" ]; then
+  case "$(getent passwd 1000 | cut -d: -f7)" in */nologin|*/false|"") usermod -s /bin/bash "$WHO1000";; esac
+fi
 # DiceOS takes the screen, so the usual desktop (if there is one) steps aside
 for dm in lightdm gdm3 sddm; do
   if systemctl is-enabled "$dm" >/dev/null 2>&1; then echo "$dm" >> /var/lib/dice/display-managers; systemctl disable "$dm"; fi
@@ -107,9 +117,22 @@ if [ -n "$IMAGE" ] && [ "$PI" = 1 ]; then
   echo 'dice:dice' | chpasswd
   echo 'dice ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/010_dice-nopasswd
   chmod 440 /etc/sudoers.d/010_dice-nopasswd
-  # no first-boot questions on the screen: DiceOS asks its own, nicely
+  usermod -s /bin/bash dice
+  # no first-boot questions on the screen: DiceOS asks its own, nicely. (Raspberry Pi OS's
+  # keyboard-and-name wizard, and systemd's own first-boot questions, would each wait for
+  # a key behind the start-up screen.)
   systemctl disable userconfig.service 2>/dev/null || true
+  systemctl mask systemd-firstboot.service 2>/dev/null || true
   rm -f /etc/ssh/sshd_config.d/rename_user.conf
+  # bootfs is found by the card's ID. If that ID ever changes, this keeps start-up going
+  # (instead of stopping at "Press Enter to continue"), and dice-repair puts the ID right.
+  if grep -Eq '^[^#]+[[:space:]]/boot/firmware[[:space:]]+vfat[[:space:]]+defaults[[:space:]]' /etc/fstab; then
+    sed -i -E 's#^([^#]+[[:space:]]/boot/firmware[[:space:]]+vfat[[:space:]]+)defaults([[:space:]])#\1defaults,nofail,x-systemd.before=local-fs.target,x-systemd.device-timeout=20s\2#' /etc/fstab
+  fi
+fi
+if [ "$IMAGE" = pc ]; then
+  # the PC image starts fresh every time from the USB stick (a live system): no "Setting up" screen
+  mkdir -p /var/lib/dice && date -Is > /var/lib/dice/ready
 fi
 
 say "4 of 5: The start-up splash..."

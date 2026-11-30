@@ -19,7 +19,9 @@ An operating system for the Raspberry Pi and for PCs, made of pixel worlds. Your
 2. Download **dice-arm64.img.xz** from this project's Releases.
 3. Write it onto a microSD card or an NVMe drive with Raspberry Pi Imager: Operating System, **Use custom**, pick the file. Say **No** to OS customisation (dice.json does that).
 4. When it's written, the card shows up as a drive called **bootfs**. Drag `dice.json` onto it.
-5. Put it in the Pi and switch it on.
+5. Put it in the Pi and switch it on. The first start says **Setting up** under the turning die and takes a minute or two (the card is made to fill all its space and the Pi gets its own IDs). There's nothing to press.
+
+If a start ever goes wrong, DiceOS doesn't stop at "Press Enter to continue": it says so on the screen, tries to fix it (`dice-repair`) and restarts, up to twice, and leaves **DICE-PROBLEM.txt** on the bootfs drive saying what happened, so you can read it on another computer.
 
 No administrator password on your computer? Copy both files onto a USB stick and let the Pi 5 write the card itself with Network Install. The website shows each step.
 
@@ -176,7 +178,9 @@ At start-up, `dice-boot` looks for `dice.json` on the Pi card's bootfs drive (or
 - **diced** (`daemon/diced.py`, Python standard library only) serves DiceWeb on 127.0.0.1:7070 and does the real things: Wi-Fi through NetworkManager, Bluetooth through bluetoothctl, the TV's own remote through HDMI-CEC (cec-client), the power button on air mice and media keyboards (read from /dev/input, so it sleeps DiceOS instead of switching everything off), volume through PipeWire (or ALSA), brightness, files in your home folder and on USB sticks (and finding them by name for Search), screenshots with grim, a real shell over a WebSocket (each Terminal tab or pane is its own), calendars you subscribe to in Axiom (`/api/calendar`: webcal or https, and only an iCalendar comes back), opening Chromium for websites, power and updates. It only answers this machine, and only requests carrying the secret it put in the desktop page.
 - **Deuce's brain**: diced's `Brain` downloads Ollama, `bin/dice-brain setup` puts it in place as a service on 127.0.0.1:11434, and diced fetches the model and passes Deuce's conversations to it (`/api/brain`, `/api/brain/chat`, which streams; `/api/search` and `/api/read` for the web, never addresses on your own network).
 - **dice-boot** applies `dice.json` and starts the desktop. **dice-update** gets the newest DiceOS from the website (weekly, if automatic updates are on).
-- A Plymouth start-up splash: the Dice die turning slowly, with a loading bar. `node tools/make-splash.js` draws its pictures from the same `die3d.js` DiceWeb uses.
+- A Plymouth start-up splash: the Dice die turning slowly, with a loading bar. `node tools/make-splash.js` draws its pictures from the same `die3d.js` DiceWeb uses. It shows questions (a password, "press Enter") instead of hiding them, and lines from start-up underneath.
+- **The first start** (`bin/dice-firstboot`, once per card): "Setting up" on the splash, and `bin/dice-repair`, which checks the card's ID matches `/etc/fstab` and `cmdline.txt`, that bootfs opens, and that the person has a login shell. Raspberry Pi OS's own first-start wizard and systemd's first-boot questions are switched off in the image, because they'd wait for a key behind the splash; DiceOS asks its own questions on the screen.
+- **If start-up goes wrong** (`bin/dice-rescue`, run by emergency.service): a plain message, DICE-PROBLEM.txt on bootfs, `dice-repair`, then a restart (twice at most; a good start resets the count). bootfs is mounted with `nofail`, so a card whose ID changed still starts and gets repaired.
 
 ## Trying it first
 

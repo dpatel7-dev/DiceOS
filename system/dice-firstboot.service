@@ -1,0 +1,19 @@
+[Unit]
+Description=DiceOS's first start (says "Setting up" on the start-up screen, and checks the card)
+Documentation=file:/opt/dice/bin/dice-firstboot
+# early, before the rest of the computer starts, and only the first time
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service plymouth-start.service
+Before=sysinit.target dice-boot.service shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=!/var/lib/dice/ready
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/dice/bin/dice-firstboot
+StandardOutput=journal
+TimeoutStartSec=120
+
+[Install]
+WantedBy=sysinit.target

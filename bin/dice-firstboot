@@ -1,0 +1,19 @@
+#!/bin/bash
+# dice-firstboot: DiceOS's very first start on a new card or drive.
+#
+# The start-up screen (the turning die) says "Setting up" with a line under it, so
+# the first start, which takes longer than the rest (the card is made to fill all
+# its space, and the Pi gets its own IDs), never looks stuck. Then it checks the
+# card is ready (dice-repair), and marks it done, so this only happens once.
+# dice-boot carries on from here, saying what it does on the same screen.
+set -u
+READY=/var/lib/dice/ready
+say() { plymouth display-message --text="$1" >/dev/null 2>&1 || true; echo "dice-firstboot: $1"; }
+
+plymouth update --status=dice-firstboot >/dev/null 2>&1 || true
+say "The first start takes a minute or two. Nothing to press: it gets ready by itself."
+/opt/dice/bin/dice-repair
+mkdir -p /var/lib/dice
+date -Is > "$READY"
+say "Almost ready..."
+exit 0

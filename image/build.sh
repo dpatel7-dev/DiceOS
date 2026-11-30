@@ -25,8 +25,23 @@ xz -dc base.img.xz > dice.img
 rm base.img.xz
 
 # 2. room for DiceOS: grow the main partition by 3 GB
+# The Pi finds its partitions by the card's ID (in cmdline.txt and /etc/fstab), so it
+# must not change. Some versions of parted make a new one when the MBR has no boot
+# code, so: keep the ID, and give it a few bytes of boot code (as Raspberry Pi's own
+# image builder now does), so the Pi's first-start resize keeps it too.
+diskid() { dd if=dice.img bs=1 skip=440 count=4 status=none | od -An -tx4 | tr -d ' \n'; }
+ID_BEFORE=$(diskid)
+dd if=dice.img bs=1 skip=440 count=4 status=none of=diskid.keep
+if [ "$(dd if=dice.img bs=1 count=1 status=none | od -An -tx1 | tr -d ' ')" = 00 ]; then
+  printf '\xfa\xf4\xeb\xfd' | dd of=dice.img conv=notrunc status=none   # cli; hlt; jmp $-1
+fi
 truncate -s +3G dice.img
 parted -s dice.img resizepart 2 100%
+if [ "$(diskid)" != "$ID_BEFORE" ]; then
+  echo "parted changed the card's ID; putting $ID_BEFORE back"
+  dd if=diskid.keep of=dice.img bs=1 seek=440 count=4 conv=notrunc status=none
+fi
+rm -f diskid.keep
 LOOP=$(losetup -fP --show dice.img)
 R="$WORK/root"
 cleanup() {
@@ -55,6 +70,14 @@ rm -f "$R/etc/resolv.conf"
 if [ -e "$WORK/resolv.conf.keep" ] || [ -L "$WORK/resolv.conf.keep" ]; then cp -a "$WORK/resolv.conf.keep" "$R/etc/resolv.conf"; fi
 # a note on the card for anyone who opens the "bootfs" drive
 cp "$HERE/image/README-bootfs.txt" "$R/boot/firmware/DICE-README.txt"
+# a first start that's really a first start: each Pi makes its own machine ID (and the
+# Pi's first-start jobs, like filling the whole card, only run when there isn't one yet)
+echo uninitialized > "$R/etc/machine-id"
+rm -f "$R/var/lib/dbus/machine-id" "$R/var/lib/dice/ready"
+# check the card's ID is the one cmdline.txt and /etc/fstab look for
+ID_NOW=$(od -An -tx4 -j 440 -N 4 "$LOOP" 2>/dev/null | tr -d ' \n' || diskid)
+grep -q "PARTUUID=$ID_NOW-02" "$R/boot/firmware/cmdline.txt" || { echo "cmdline.txt doesn't match the card's ID ($ID_NOW)"; exit 1; }
+grep -q "PARTUUID=$ID_NOW-01" "$R/etc/fstab" || { echo "/etc/fstab doesn't match the card's ID ($ID_NOW)"; exit 1; }
 
 # 4. squeeze it: zero the free space, then compress
 cleanup

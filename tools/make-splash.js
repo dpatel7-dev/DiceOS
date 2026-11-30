@@ -59,22 +59,23 @@ Object.assign(FONT, {
   a: ['.....', '.....', '.111.', '....1', '.1111', '1...1', '.1111'],
   r: ['.....', '.....', '1.11.', '11..1', '1....', '1....', '1....'],
   n: ['.....', '.....', '1.11.', '11..1', '1...1', '1...1', '1...1'],
-  g: ['.....', '.1111', '1...1', '1...1', '.1111', '....1', '.111.'],
+  // g and p hang below the line (nine rows), so they don't look like 9 and P
+  g: ['.....', '.....', '.1111', '1...1', '1...1', '1...1', '.1111', '....1', '.111.'],
   h: ['1....', '1....', '1.11.', '11..1', '1...1', '1...1', '1...1'],
   u: ['.....', '.....', '1...1', '1...1', '1...1', '1..11', '.11.1'],
   d: ['....1', '....1', '.11.1', '1..11', '1...1', '1...1', '.1111'],
   o: ['.....', '.....', '.111.', '1...1', '1...1', '1...1', '.111.'],
   w: ['.....', '.....', '1...1', '1...1', '1.1.1', '1.1.1', '.1.1.'],
-  p: ['.....', '.....', '1111.', '1...1', '1111.', '1....', '1....'],
+  p: ['.....', '.....', '1111.', '1...1', '1...1', '1...1', '1111.', '1....', '1....'],
   ' ': ['...', '...', '...', '...', '...', '...', '...'],
 });
 function word(text, rgba) {
-  const widths = [...text].map((ch) => FONT[ch][0].length + 1), w = widths.reduce((a, b) => a + b, 0) - 1, h = 7, px = new Uint8Array(w * h * 4);
+  const widths = [...text].map((ch) => FONT[ch][0].length + 1), w = widths.reduce((a, b) => a + b, 0) - 1, h = Math.max(...[...text].map((ch) => FONT[ch].length)), px = new Uint8Array(w * h * 4);
   let x0 = 0;
   [...text].forEach((ch, i) => { FONT[ch].forEach((row, y) => [...row].forEach((c, x) => { if (c === '1') px.set(rgba || [243, 243, 245, 255], (y * w + x0 + x) * 4); })); x0 += widths[i]; });
   return { w, h, px };
 }
-const MODES = [['restarting', 'Restarting'], ['shutting', 'Shutting down'], ['updating', 'Updating']];
+const MODES = [['restarting', 'Restarting'], ['shutting', 'Shutting down'], ['updating', 'Updating'], ['settingup', 'Setting up']];
 function block(w, h, rgba) { const px = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) px.set(rgba, i * 4); return { w, h, px }; }
 
 // ---- draw them all ------------------------------------------------------------

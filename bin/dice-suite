@@ -11,5 +11,5 @@ done
 command -v node >/dev/null 2>&1 || apt-get install -y nodejs
 for app in "$@"; do
   echo "== $app"
-  su - "$WHO" -c "curl -fsSL '$SITE/$app/install.sh' | sh" || echo "$app didn't install"
+  runuser -l "$WHO" -s /bin/bash -c "curl -fsSL '$SITE/$app/install.sh' | sh" || echo "$app didn't install"
 done

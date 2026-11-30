@@ -1,0 +1,104 @@
+#!/bin/bash
+# dice-repair: puts right the things that can stop a Raspberry Pi card (or a PC's
+# drive) from starting DiceOS. It changes nothing that's already right, and says
+# what it fixed. dice-firstboot runs it on the very first start, and dice-rescue
+# runs it if start-up ever goes wrong. You can run it too:  sudo dice-repair
+#
+# 1. The card's ID. The Pi finds its two partitions (bootfs and the system) by the
+#    card's ID, written in /etc/fstab and in bootfs's cmdline.txt. If the ID on the
+#    card changes and those two don't follow (a card copier, or a partition tool
+#    rewriting it), start-up stops with "Press Enter to continue". This puts the
+#    card's real ID back in both.
+# 2. bootfs itself: if it can't be mounted, it's checked and repaired (fsck.fat).
+# 3. The person's account: Raspberry Pi OS ships its first user with no login shell
+#    (until its own set-up wizard runs, which DiceOS replaces), so the Terminal
+#    and the terminal apps couldn't start. It gets bash.
+set -u
+FIXED=0
+fixed() { echo "dice-repair: $*"; FIXED=1; }
+note() { echo "dice-repair: $*"; }
+# (the tests point DICE_ROOT at a pretend computer, with DICE_TEST_ID as its card's ID)
+ETC="${DICE_ROOT:-}"
+if [ -n "$ETC" ]; then
+  ID="${DICE_TEST_ID:-}"
+  fix_ids_test=1
+else
+  [ "$(id -u)" = 0 ] || { echo "dice-repair needs sudo:  sudo dice-repair" >&2; exit 1; }
+  fix_ids_test=0
+fi
+
+# ---- where the system lives -------------------------------------------------------------
+ROOT_DEV=$(findmnt -n -o SOURCE / 2>/dev/null | sed 's/\[.*//')
+DISK="" BOOT_DEV=""
+[ "$fix_ids_test" = 1 ] || ID=""
+if [ "$fix_ids_test" = 0 ] && [ -n "$ROOT_DEV" ] && [ -b "$ROOT_DEV" ]; then
+  PK=$(lsblk -no pkname "$ROOT_DEV" 2>/dev/null | head -n1)
+  if [ -n "$PK" ]; then
+    DISK="/dev/$PK"
+    PART=$(cat "/sys/class/block/$(basename "$ROOT_DEV")/partition" 2>/dev/null || echo 0)
+    # the Pi's layout: bootfs is partition 1, the system is partition 2, on an MBR ("dos") card
+    if [ "$PART" = 2 ] && [ "$(blkid -s PTTYPE -o value "$DISK" 2>/dev/null)" = dos ]; then
+      case "$DISK" in *[0-9]) BOOT_DEV="${DISK}p1";; *) BOOT_DEV="${DISK}1";; esac
+      ID=$(blkid -s PTUUID -o value "$DISK" 2>/dev/null)
+    fi
+  fi
+fi
+
+# PARTUUID=xxxxxxxx-0N in a file, where xxxxxxxx isn't this card's ID and no such partition
+# exists: put this card's ID in its place. (Only -01 and -02, the Pi's two partitions.)
+fix_ids() {
+  local file="$1" what="$2" old
+  [ -n "$ID" ] && [ -f "$file" ] || return 0
+  for old in $(grep -o 'PARTUUID=[0-9a-fA-F]\{8\}-0[12]' "$file" | cut -d= -f2 | cut -d- -f1 | sort -u); do
+    [ "$old" = "$ID" ] && continue
+    [ -e "/dev/disk/by-partuuid/$old-01" ] || [ -e "/dev/disk/by-partuuid/$old-02" ] && continue
+    sed -i "s/PARTUUID=$old-0\([12]\)/PARTUUID=$ID-0\1/g" "$file"
+    fixed "$what said the card's ID was $old, but it's $ID. Fixed."
+  done
+}
+
+if [ "$fix_ids_test" = 1 ]; then
+  fix_ids "$ETC/etc/fstab" "/etc/fstab"
+  fix_ids "$ETC/boot/firmware/cmdline.txt" "bootfs's cmdline.txt"
+elif [ -n "$ID" ]; then
+  if [ "$(findmnt -n -o OPTIONS / | cut -d, -f1)" = ro ]; then mount -o remount,rw / 2>/dev/null || true; fi
+  fix_ids "$ETC/etc/fstab" "/etc/fstab"
+
+  # bootfs: mounted where it belongs, or here just for now
+  BOOT=/boot/firmware; [ -d "$BOOT" ] || BOOT=/boot
+  TMP=""
+  if ! mountpoint -q "$BOOT" && [ -b "$BOOT_DEV" ]; then
+    TMP=$(mktemp -d)
+    if ! mount "$BOOT_DEV" "$TMP" 2>/dev/null; then
+      if command -v fsck.fat >/dev/null 2>&1; then
+        note "bootfs wouldn't open, so it's being checked."
+        fsck.fat -a -w "$BOOT_DEV" >/dev/null 2>&1
+        mount "$BOOT_DEV" "$TMP" 2>/dev/null && fixed "bootfs had a fault. Repaired."
+      fi
+    fi
+    mountpoint -q "$TMP" && BOOT="$TMP"
+  fi
+  if mountpoint -q "$BOOT"; then
+    fix_ids "$BOOT/cmdline.txt" "bootfs's cmdline.txt"
+    sync
+  else
+    note "bootfs couldn't be opened, so cmdline.txt wasn't checked."
+  fi
+  if [ -n "$TMP" ]; then mountpoint -q "$TMP" && umount "$TMP"; rmdir "$TMP" 2>/dev/null; fi
+  # bootfs where it belongs, now that fstab is right
+  if [ -d /boot/firmware ] && ! mountpoint -q /boot/firmware && grep -q '[[:space:]]/boot/firmware[[:space:]]' "$ETC/etc/fstab" 2>/dev/null; then
+    systemctl daemon-reload 2>/dev/null
+    mount /boot/firmware 2>/dev/null && note "bootfs is open again."
+  fi
+fi
+
+# ---- the person's account -------------------------------------------------------------
+WHO=$(getent passwd 1000 | cut -d: -f1)
+if [ "$fix_ids_test" = 0 ] && [ -n "$WHO" ]; then
+  case "$(getent passwd 1000 | cut -d: -f7)" in
+    */nologin|*/false|"") usermod -s /bin/bash "$WHO" && fixed "$WHO couldn't use the Terminal (no login shell). Now it's bash." ;;
+  esac
+fi
+
+[ "$FIXED" = 1 ] || note "everything looks right."
+exit 0

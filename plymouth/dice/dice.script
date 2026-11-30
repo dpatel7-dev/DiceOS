@@ -54,6 +54,19 @@ if (what != "") {
   say.SetY(word.GetY() + word_image.GetHeight() + 50);
 }
 
+// the very first start (bin/dice-firstboot sends this): "Setting up" under the bar
+fun status_callback(status) {
+  if (status == "dice-firstboot" && what == "") {
+    global.what = "settingup.png";
+    global.say_image = Image(global.what);
+    global.say = Sprite(global.say_image);
+    global.say.SetX(Window.GetX() + Window.GetWidth() / 2 - global.say_image.GetWidth() / 2);
+    global.say.SetY(word.GetY() + word_image.GetHeight() + 50);
+    place_message();
+  }
+}
+Plymouth.SetUpdateStatusFunction(status_callback);
+
 fun progress_callback(duration, progress) {
   n = Math.Int(progress * 12 + 0.5);
   for (i = 0; i < 12; i++) {
@@ -63,10 +76,46 @@ fun progress_callback(duration, progress) {
 }
 Plymouth.SetBootProgressFunction(progress_callback);
 
+// a line of words: under "Setting up" on the first start, or near the bottom
 message = Sprite();
-fun message_callback(text) {
-  message.SetImage(Image.Text(text, 0.6, 0.6, 0.65));
+message_on = 0;
+fun place_message() {
+  if (message_on == 0) return;
   message.SetX(Window.GetX() + Window.GetWidth() / 2 - message.GetImage().GetWidth() / 2);
-  message.SetY(Window.GetY() + Window.GetHeight() - 60);
+  if (what == "settingup.png") message.SetY(say.GetY() + say_image.GetHeight() + 22);
+  else message.SetY(Window.GetY() + Window.GetHeight() - 60);
+}
+fun message_callback(text) {
+  message.SetImage(Image.Text(text, 0.78, 0.78, 0.82));
+  global.message_on = 1;
+  place_message();
 }
 Plymouth.SetMessageFunction(message_callback);
+
+// something asks a question while the die turns (a password, or "press Enter"): show it,
+// instead of waiting behind the picture where nobody can see it
+ask = Sprite();
+answer = Sprite();
+fun show_question(prompt, entry) {
+  ask.SetImage(Image.Text(prompt, 1, 1, 1));
+  ask.SetX(Window.GetX() + Window.GetWidth() / 2 - ask.GetImage().GetWidth() / 2);
+  ask.SetY(Window.GetY() + Window.GetHeight() - 130);
+  ask.SetOpacity(1);
+  answer.SetImage(Image.Text(entry + "_", 0.85, 0.85, 0.9));
+  answer.SetX(Window.GetX() + Window.GetWidth() / 2 - answer.GetImage().GetWidth() / 2);
+  answer.SetY(ask.GetY() + 30);
+  answer.SetOpacity(1);
+}
+fun question_callback(prompt, entry) { show_question(prompt, entry); }
+Plymouth.SetDisplayQuestionFunction(question_callback);
+fun password_callback(prompt, bullets) {
+  dots = "";
+  for (i = 0; i < bullets; i++) dots = dots + "*";
+  show_question(prompt, dots);
+}
+Plymouth.SetDisplayPasswordFunction(password_callback);
+fun normal_callback() {
+  ask.SetOpacity(0);
+  answer.SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(normal_callback);

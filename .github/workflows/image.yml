@@ -18,7 +18,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(cat VERSION)
-          gh release view "v$VER" >/dev/null 2>&1 || gh release create "v$VER" --title "Dice $VER" --notes-file image/RELEASE.md
+          # a draft until both images are in it, so "latest" (the website's download button)
+          # never points at a release without them
+          gh release view "v$VER" >/dev/null 2>&1 || gh release create "v$VER" --draft --title "Dice $VER" --notes-file image/RELEASE.md
 
   pi:
     needs: release
@@ -49,3 +51,13 @@ jobs:
         run: |
           sudo chown -R "$(id -u)" dist
           gh release upload "v$(cat VERSION)" dist/dice-amd64.iso dist/dice-amd64.iso.sha256 --clobber
+
+  publish:
+    needs: [pi, pc]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the release (both images are in it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "v$(cat VERSION)" --draft=false --latest

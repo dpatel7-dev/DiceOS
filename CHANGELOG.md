@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.8.1
+
+- **The first start on a Raspberry Pi never waits for a key.** A new card could stop after the first start with "Press Enter to continue". Raspberry Pi OS's own first-start questions and systemd's first-boot questions are now switched off in the image (DiceOS asks its own, on the screen), and the start-up screen shows any question that does come up instead of hiding it behind the die.
+- **A "Setting up" screen on the first start**: the turning die says Setting up, with a line saying it takes a minute or two and there's nothing to press, then what it's doing (using your dice.json, starting DiceOS).
+- **If start-up ever goes wrong**, DiceOS says so plainly, writes DICE-PROBLEM.txt on the card's bootfs drive (open it on any computer), tries to fix it and restarts, up to twice. Before, all it could say was "Press Enter to continue", and Enter did nothing, because the system account is locked.
+- `dice-repair` (also `sudo dice-repair`): puts the card's ID back in /etc/fstab and cmdline.txt if they don't match (the classic reason a Pi stops at "Press Enter"), checks bootfs, and gives the person a login shell. bootfs is mounted so that a problem with it can't stop start-up.
+- Fixed: on the Pi image, the Terminal closed straight away and the terminal apps couldn't install, because Raspberry Pi OS now gives its first user no login shell until its own wizard runs.
+- The Pi image keeps the card's ID when it's made, checks cmdline.txt and /etc/fstab match it, and starts with a fresh machine ID, so every Pi gets its own.
+- Image releases are published only once both images are in them, so the website's download button never points at a release without them.
+- Updates now add ethtool too (DiceLink's Wake-on-LAN needs it).
+
 ## 2.8.0
 
 - DiceWeb 2.8.0: DiceLink (use this PC from your laptop, anywhere), Inputs as its own app, the terminal apps as the real ones (hum, magpie, den, tidy, hey; gossip as it looks in a terminal), and a much more capable Terminal.

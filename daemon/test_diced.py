@@ -874,6 +874,90 @@ class DiceLinkTest(unittest.TestCase):
         os.close(w)
 
 
+class FirstStartTest(unittest.TestCase):
+    """The first start on a new card, and what happens if start-up goes wrong (bin/dice-repair and friends)."""
+    REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def test_repair_puts_the_cards_id_back(self):
+        # the card's ID changed, but /etc/fstab and cmdline.txt still look for the old one:
+        # that's "Press Enter to continue" at start-up. dice-repair puts the real ID in both.
+        import subprocess
+        root = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(root, 'etc'))
+            os.makedirs(os.path.join(root, 'boot', 'firmware'))
+            fstab = os.path.join(root, 'etc', 'fstab')
+            cmdline = os.path.join(root, 'boot', 'firmware', 'cmdline.txt')
+            with open(fstab, 'w') as f:
+                f.write('proc /proc proc defaults 0 0\nPARTUUID=27b94958-01  /boot/firmware  vfat    defaults  0  2\n'
+                        'PARTUUID=27b94958-02  /  ext4  defaults,noatime  0  1\n')
+            with open(cmdline, 'w') as f:
+                f.write('console=tty1 root=PARTUUID=27b94958-02 rootfstype=ext4 rootwait quiet splash\n')
+            env = dict(os.environ, DICE_ROOT=root, DICE_TEST_ID='8a1c33f0')
+            out = subprocess.run(['bash', os.path.join(self.REPO, 'bin', 'dice-repair')], env=env, capture_output=True, text=True).stdout
+            self.assertIn('8a1c33f0', open(fstab).read())
+            self.assertNotIn('27b94958', open(fstab).read())
+            self.assertIn('root=PARTUUID=8a1c33f0-02 ', open(cmdline).read())
+            self.assertIn('Fixed', out)
+            # and when it's right, it changes nothing
+            out = subprocess.run(['bash', os.path.join(self.REPO, 'bin', 'dice-repair')], env=env, capture_output=True, text=True).stdout
+            self.assertIn('everything looks right', out)
+        finally:
+            shutil.rmtree(root)
+
+    def test_terminal_has_a_shell_without_a_login_shell(self):
+        # Raspberry Pi OS's first user has /usr/sbin/nologin until its own wizard runs
+        import pwd
+        real = pwd.getpwnam
+        fake = pwd.struct_passwd(('dice', 'x', 1000, 1000, '', '/home/dice', '/usr/sbin/nologin'))
+        pwd.getpwnam = lambda name: fake
+        try:
+            self.assertEqual(diced.user_env('dice')['SHELL'], '/bin/bash')
+        finally:
+            pwd.getpwnam = real
+
+    def test_first_start_pieces_fit_together(self):
+        with open(os.path.join(self.REPO, 'install.sh')) as f:
+            install = f.read()
+        # the image never waits for a key behind the start-up screen
+        self.assertIn('systemctl mask systemd-firstboot.service', install)
+        self.assertIn('systemctl disable userconfig.service', install)
+        self.assertIn('dice-firstboot.service', install)
+        self.assertIn('emergency.service.d', install)
+        with open(os.path.join(self.REPO, 'system', 'emergency-dice.conf')) as f:
+            self.assertIn('ExecStartPre=-/opt/dice/bin/dice-rescue', f.read())
+        with open(os.path.join(self.REPO, 'system', 'dice-firstboot.service')) as f:
+            self.assertIn('ConditionPathExists=!/var/lib/dice/ready', f.read())
+        for theme in ('dice', 'dice-traced'):
+            folder = os.path.join(self.REPO, 'plymouth', theme)
+            self.assertTrue(os.path.exists(os.path.join(folder, 'settingup.png')))
+            with open(os.path.join(folder, theme + '.script')) as f:
+                script = f.read()
+            for hook in ('SetUpdateStatusFunction', 'SetDisplayQuestionFunction', 'SetDisplayPasswordFunction', 'SetDisplayNormalFunction'):
+                self.assertIn(hook, script)
+        for name in ('dice-firstboot', 'dice-repair', 'dice-rescue'):
+            self.assertTrue(os.access(os.path.join(self.REPO, 'bin', name), os.X_OK), name)
+
+    def test_fstab_keeps_starting_without_bootfs(self):
+        # the image's /boot/firmware line gets nofail, so a missing bootfs can't stop start-up
+        import re
+        import subprocess
+        with open(os.path.join(self.REPO, 'install.sh')) as f:
+            line = [l for l in f.read().splitlines() if 'nofail' in l and l.strip().startswith('sed')][0]
+        tmp = tempfile.mkdtemp()
+        try:
+            fstab = os.path.join(tmp, 'fstab')
+            with open(fstab, 'w') as f:
+                f.write('PARTUUID=27b94958-01  /boot/firmware  vfat    defaults          0       2\n'
+                        'PARTUUID=27b94958-02  /               ext4    defaults,noatime  0       1\n')
+            subprocess.run(['bash', '-c', line.strip().replace('/etc/fstab', fstab)], check=True)
+            out = open(fstab).read().splitlines()
+            self.assertTrue(re.search(r'vfat\s+defaults,nofail,x-systemd\.before=local-fs\.target,x-systemd\.device-timeout=20s\s+0\s+2$', out[0]), out[0])
+            self.assertTrue(out[1].endswith('defaults,noatime  0       1'))
+        finally:
+            shutil.rmtree(tmp)
+
+
 class FakeOllama(threading.Thread):
     """A pretend Ollama: two models, and a chat that answers a few words at a time, then asks for a tool."""
     def __init__(self):
