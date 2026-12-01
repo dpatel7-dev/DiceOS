@@ -13,6 +13,8 @@
 # 3. The person's account: Raspberry Pi OS ships its first user with no login shell
 #    (until its own set-up wizard runs, which DiceOS replaces), so the Terminal
 #    and the terminal apps couldn't start. It gets bash.
+# 4. The screen: Raspberry Pi OS's username wizard and a login prompt on the
+#    desktop's screen stay off (either one left the screen black).
 set -u
 FIXED=0
 fixed() { echo "dice-repair: $*"; FIXED=1; }
@@ -98,6 +100,21 @@ if [ "$fix_ids_test" = 0 ] && [ -n "$WHO" ]; then
   case "$(getent passwd 1000 | cut -d: -f7)" in
     */nologin|*/false|"") usermod -s /bin/bash "$WHO" && fixed "$WHO couldn't use the Terminal (no login shell). Now it's bash." ;;
   esac
+fi
+
+# ---- the screen belongs to the desktop -------------------------------------------------
+# Raspberry Pi OS's username wizard (on a hidden screen) and a login prompt on the desktop's
+# own screen each left it black. The first start on the 2.8.1 and 2.8.2 images switched them on.
+if [ "$fix_ids_test" = 0 ] && [ -f /etc/systemd/system/dice-session@.service ]; then
+  if [ "$(systemctl is-enabled userconfig.service 2>/dev/null)" = enabled ]; then
+    systemctl mask userconfig.service >/dev/null 2>&1
+    systemctl stop --no-block userconfig.service >/dev/null 2>&1
+    fixed "Raspberry Pi OS's username wizard was on (it hides behind the desktop). Switched off."
+  fi
+  if [ "$(systemctl is-enabled getty@tty1.service 2>/dev/null)" = enabled ]; then
+    systemctl disable getty@tty1.service >/dev/null 2>&1
+    fixed "A login prompt was set to take the desktop's screen. Switched off."
+  fi
 fi
 
 [ "$FIXED" = 1 ] || note "everything looks right."
