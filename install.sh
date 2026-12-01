@@ -123,6 +123,7 @@ if [ -n "$IMAGE" ] && [ "$PI" = 1 ]; then
   # a key behind the start-up screen.)
   # (masked, not just disabled: on the first start systemd switches back on every service
   # with no rule saying otherwise, and the wizard then hid behind the desktop: a black screen)
+  systemctl disable userconfig.service 2>/dev/null || true
   systemctl mask userconfig.service 2>/dev/null || true
   systemctl mask systemd-firstboot.service 2>/dev/null || true
   # cloud-init only applies Raspberry Pi Imager's "OS customisation" (DiceOS sets itself up from
@@ -177,6 +178,8 @@ if [ "$PI" = 1 ]; then
   fi
 fi
 if [ "$IMAGE" = pc ]; then
+  # the desktop owns the first screen (tty1), as on a Pi: no login prompt there to fight it
+  systemctl disable getty@tty1.service 2>/dev/null || true
   # the PC image starts fresh every time from the USB stick (a live system): no "Setting up" screen
   mkdir -p /var/lib/dice && date -Is > /var/lib/dice/ready
 fi

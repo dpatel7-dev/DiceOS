@@ -928,6 +928,8 @@ class FirstStartTest(unittest.TestCase):
         self.assertIn('echo "disable *"', install)
         self.assertIn('systemctl disable getty@tty1.service', install)
         self.assertIn('dice-report.timer', install)
+        with open(os.path.join(self.REPO, 'image', 'build-pc.sh')) as f:
+            self.assertIn('\nuser-setup\n', f.read())  # the live system's user: without it, no desktop
         with open(os.path.join(self.REPO, 'system', 'dice-boot.service')) as f:
             self.assertIn('Before=plymouth-quit.service', f.read())  # the splash stays until the desktop is coming
         self.assertIn('dice-firstboot.service', install)

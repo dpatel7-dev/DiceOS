@@ -37,12 +37,15 @@ lb config \
   --memtest none \
   --apt-recommends false
 
-# what a PC needs on top of Debian: its drivers and firmware (Wi-Fi, graphics, sound)
+# what a PC needs on top of Debian: its drivers and firmware (Wi-Fi, graphics, sound).
+# user-setup is what makes the live system's "dice" user as it starts (live-config skips that
+# without it): with no user, the desktop never started, and the screen stayed black.
 cat > config/package-lists/dice.list.chroot <<'LIST'
 linux-image-amd64
 live-boot
 live-config
 live-config-systemd
+user-setup
 sudo
 network-manager
 firmware-linux

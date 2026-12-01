@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.4
+
+- **Fixed: the PC image's screen stayed black.** Its live system never made its "dice" user (the part of Debian that does that, user-setup, wasn't in the image), so the desktop had no one to start for, and a login prompt kept retrying on its screen. The PC emulator test now shows the start-up log, which is how this was found.
+- The PC's first screen belongs to the desktop too, with no login prompt fighting it for the screen.
+- The Raspberry Pi image is the same as 2.8.3's.
+
 ## 2.8.3
 
 - **Fixed: a black screen after "Setting up" on a new Pi card.** On its very first start, systemd switches on every service that has no rule saying otherwise. That woke Raspberry Pi OS's own "new username" wizard on a hidden screen, and a login prompt that stopped the desktop from starting. The image now keeps every service exactly as it was made (a preset rule list), the wizard is masked for good, and the desktop's screen is the one shown.
