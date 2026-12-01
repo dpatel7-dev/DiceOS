@@ -921,6 +921,7 @@ class FirstStartTest(unittest.TestCase):
             install = f.read()
         # the image never waits for a key behind the start-up screen
         self.assertIn('systemctl mask systemd-firstboot.service', install)
+        self.assertIn('/etc/cloud/cloud-init.disabled', install)
         self.assertIn('systemctl disable userconfig.service', install)
         self.assertIn('dice-firstboot.service', install)
         self.assertIn('emergency.service.d', install)
@@ -937,6 +938,18 @@ class FirstStartTest(unittest.TestCase):
                 self.assertIn(hook, script)
         for name in ('dice-firstboot', 'dice-repair', 'dice-rescue'):
             self.assertTrue(os.access(os.path.join(self.REPO, 'bin', name), os.X_OK), name)
+
+    def test_desktop_reloads_only_when_diceos_changes(self):
+        # DiceWeb picks up a new DiceOS by reloading. It must compare DiceOS's version with the one
+        # it started with, not with its own number: when the two differed (DiceOS 2.8.1, DiceWeb
+        # 2.8.0) the screen reloaded every few seconds, forever.
+        sysjs = os.path.join(self.REPO, 'diceweb', 'js', 'sys.js')
+        if not os.path.exists(sysjs):
+            self.skipTest('no diceweb copy')
+        with open(sysjs) as f:
+            code = f.read()
+        self.assertNotIn('CATALOG.version', code)
+        self.assertIn('info.version', code)
 
     def test_fstab_keeps_starting_without_bootfs(self):
         # the image's /boot/firmware line gets nofail, so a missing bootfs can't stop start-up

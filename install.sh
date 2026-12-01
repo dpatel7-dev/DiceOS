@@ -123,6 +123,9 @@ if [ -n "$IMAGE" ] && [ "$PI" = 1 ]; then
   # a key behind the start-up screen.)
   systemctl disable userconfig.service 2>/dev/null || true
   systemctl mask systemd-firstboot.service 2>/dev/null || true
+  # cloud-init only applies Raspberry Pi Imager's "OS customisation" (DiceOS sets itself up from
+  # dice.json, or asks on the screen), and on the first start it printed a screenful of errors
+  if [ -d /etc/cloud ]; then touch /etc/cloud/cloud-init.disabled; fi
   rm -f /etc/ssh/sshd_config.d/rename_user.conf
   # bootfs is found by the card's ID. If that ID ever changes, this keeps start-up going
   # (instead of stopping at "Press Enter to continue"), and dice-repair puts the ID right.

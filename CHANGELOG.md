@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.8.2
+
+- **Fixed: the screen flashed and reloaded every few seconds after starting.** DiceWeb mistook DiceOS 2.8.1 for an update it hadn't loaded yet (its own number was 2.8.0), so it kept reloading. It now reloads only when DiceOS really changes. (DiceWeb 2.8.2.)
+- The Pi image switches cloud-init off. It only applies Raspberry Pi Imager's "OS customisation" (DiceOS sets itself up from dice.json, or asks on the screen), and on the first start it printed a screenful of errors (`nc: /run/cloud-init/share/config.sock`).
+
 ## 2.8.1
 
 - **The first start on a Raspberry Pi never waits for a key.** A new card could stop after the first start with "Press Enter to continue". Raspberry Pi OS's own first-start questions and systemd's first-boot questions are now switched off in the image (DiceOS asks its own, on the screen), and the start-up screen shows any question that does come up instead of hiding it behind the die.

@@ -46,9 +46,11 @@
     Sys.get('/api/status').then((s) => {
       if (!s || !s.version) return;
       Sys.status = s; D.emit('sys', s);
-      // DiceOS was updated underneath this screen: pick the new one up (when nothing's being typed)
-      const cmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
-      const newer = cmp(s.version, CATALOG.version) > 0;
+      // DiceOS was updated underneath this screen: pick the new one up (when nothing's being typed).
+      // "Updated" means diced's version changed since this page was served (window.DICE_SYS),
+      // not that it differs from DiceWeb's own number: DiceOS and DiceWeb can have different
+      // version numbers, and comparing those made the screen reload every few seconds, forever.
+      const newer = !!info.version && String(s.version) !== String(info.version);
       if (newer && !Sys.reloading && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) {
         Sys.reloading = true;
         D.save(true);
