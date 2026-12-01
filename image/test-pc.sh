@@ -24,8 +24,26 @@ ACCEL=tcg
 if [ -w /dev/kvm ]; then ACCEL=kvm; fi
 echo "Starting $ISO in QEMU ($ACCEL)"
 
+# Start the stick's own kernel straight from the .iso (no start-up menu to press through), with
+# everything the kernel and systemd say copied to the emulated serial port: serial.log, and the
+# end of this run's log, so a start that goes wrong can be read without the pictures.
+KDIR=$(mktemp -d)
+BOOT=()
+if command -v xorriso >/dev/null 2>&1; then
+  KERNEL=$(xorriso -indev "$ISO" -find /live -name 'vmlinuz*' 2>/dev/null | tr -d "'" | head -n1 || true)
+  INITRD=$(xorriso -indev "$ISO" -find /live -name 'initrd*' 2>/dev/null | tr -d "'" | head -n1 || true)
+  if [ -n "$KERNEL" ] && [ -n "$INITRD" ] && \
+     xorriso -osirrox on -indev "$ISO" -extract "$KERNEL" "$KDIR/vmlinuz" -extract "$INITRD" "$KDIR/initrd" >/dev/null 2>&1; then
+    BOOT=(-kernel "$KDIR/vmlinuz" -initrd "$KDIR/initrd"
+          -append "boot=live components quiet splash username=dice hostname=dice plymouth.ignore-serial-consoles console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1")
+    echo "Starting its kernel ($KERNEL) directly, with the log on the serial port"
+  fi
+fi
+MENU=1
+if [ ${#BOOT[@]} -gt 0 ]; then MENU=0; fi
+
 qemu-system-x86_64 -machine q35,accel=$ACCEL -cpu max -smp 2 -m 4096 \
-  -cdrom "$ISO" -boot d -vga virtio -display none \
+  -cdrom "$ISO" -boot d "${BOOT[@]}" -vga virtio -display none \
   -nic user,model=virtio-net-pci -device qemu-xhci -device usb-tablet \
   -monitor "unix:$MON,server,nowait" -serial "file:$PWD/$OUT/serial.log" \
   -daemonize -pidfile "$PID"
@@ -57,7 +75,7 @@ trap 'kill "$(cat "$PID" 2>/dev/null)" 2>/dev/null || true' EXIT
 for i in $(seq 1 "$SHOTS"); do
   sleep 15
   # the start-up menu waits for a key; Enter picks the first choice (DiceOS)
-  if [ "$i" -le 2 ]; then mon 'sendkey ret'; fi
+  if [ "$MENU" = 1 ] && [ "$i" -le 2 ]; then mon 'sendkey ret'; fi
   n=$(printf '%02d' "$i")
   mon "screendump $PWD/$OUT/$n.ppm"
   if [ -f "$OUT/$n.ppm" ]; then
@@ -68,6 +86,11 @@ done
 
 last=$(ls "$OUT"/*.png | tail -n1)
 colours=$(identify -format '%k' "$last")
+# what DiceOS's own parts said (the whole log is in serial.log)
+if [ -s "$OUT/serial.log" ]; then
+  echo "---- from the serial log: DiceOS, the desktop, sign-ins and failures ----"
+  grep -aiE 'dice|cage|chromium|pam_|logind|seat|getty|userconfig|destructive|preset|Failed|error' "$OUT/serial.log" | grep -avE 'firmware|ACPI|PCI|microcode' | tail -n 150 || true
+fi
 if [ "$colours" -lt 400 ]; then
   echo "DiceOS's desktop didn't come up: the last picture ($last) has only $colours colours."
   echo "Signing in on the second text screen to fetch the start-up log..."
