@@ -1,0 +1,7 @@
+[Unit]
+Description=DiceOS writes how this start went to DICE-LAST-START.txt on the card's bootfs drive
+Documentation=file:/opt/dice/bin/dice-report
+
+[Service]
+Type=oneshot
+ExecStart=/opt/dice/bin/dice-report

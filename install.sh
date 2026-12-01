@@ -83,7 +83,7 @@ mkdir -p /etc/systemd/logind.conf.d  # a remote's power button sleeps DiceOS ins
 install -m 644 /opt/dice/system/logind-dice.conf /etc/systemd/logind.conf.d/dice.conf
 systemctl kill -s HUP systemd-logind 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true
-systemctl enable dice.service dice-boot.service dice-update.timer dice-firstboot.service
+systemctl enable dice.service dice-boot.service dice-update.timer dice-firstboot.service dice-report.timer
 # if start-up ever goes wrong: say so plainly, write DICE-PROBLEM.txt, fix what it can and
 # restart (bin/dice-rescue), instead of a locked "Press Enter to continue"
 mkdir -p /etc/systemd/system/emergency.service.d
@@ -121,16 +121,59 @@ if [ -n "$IMAGE" ] && [ "$PI" = 1 ]; then
   # no first-boot questions on the screen: DiceOS asks its own, nicely. (Raspberry Pi OS's
   # keyboard-and-name wizard, and systemd's own first-boot questions, would each wait for
   # a key behind the start-up screen.)
-  systemctl disable userconfig.service 2>/dev/null || true
+  # (masked, not just disabled: on the first start systemd switches back on every service
+  # with no rule saying otherwise, and the wizard then hid behind the desktop: a black screen)
+  systemctl mask userconfig.service 2>/dev/null || true
   systemctl mask systemd-firstboot.service 2>/dev/null || true
   # cloud-init only applies Raspberry Pi Imager's "OS customisation" (DiceOS sets itself up from
   # dice.json, or asks on the screen), and on the first start it printed a screenful of errors
+  # (DiceOS reads Raspberry Pi Imager's settings itself instead: dice-boot, imager_settings)
   if [ -d /etc/cloud ]; then touch /etc/cloud/cloud-init.disabled; fi
+  # Raspberry Pi OS starts out British: a UK keyboard (" and @ swapped, so Wi-Fi passwords came
+  # out wrong) and London's time. DiceOS starts out American, on New York's time, until dice.json,
+  # Raspberry Pi Imager's settings or Settings, This computer, say otherwise.
+  if [ -f /etc/default/keyboard ]; then sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT="us"/; s/^XKBVARIANT=.*/XKBVARIANT=""/' /etc/default/keyboard; fi
+  ln -sf /usr/share/zoneinfo/America/New_York /etc/localtime && echo America/New_York > /etc/timezone
+  if [ -f /etc/locale.gen ] && command -v locale-gen >/dev/null 2>&1; then
+    sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen
+    locale-gen >/dev/null 2>&1 && update-locale LANG=en_US.UTF-8 2>/dev/null || true
+  fi
+  # Wi-Fi: Raspberry Pi OS keeps it switched off until a country is chosen, so the first start
+  # found no networks at all. US rules until told otherwise, and Wi-Fi on.
+  if [ -f "$BOOT/cmdline.txt" ] && ! grep -q 'cfg80211.ieee80211_regdom=' "$BOOT/cmdline.txt"; then
+    sed -i '1 s/[[:space:]]*$/ cfg80211.ieee80211_regdom=US/' "$BOOT/cmdline.txt"
+  fi
+  mkdir -p /var/lib/NetworkManager
+  if [ -f /var/lib/NetworkManager/NetworkManager.state ] && grep -q '^WirelessEnabled=' /var/lib/NetworkManager/NetworkManager.state; then
+    sed -i 's/^WirelessEnabled=.*/WirelessEnabled=true/' /var/lib/NetworkManager/NetworkManager.state
+  else
+    printf '[main]\nWirelessEnabled=true\n' > /var/lib/NetworkManager/NetworkManager.state
+  fi
   rm -f /etc/ssh/sshd_config.d/rename_user.conf
   # bootfs is found by the card's ID. If that ID ever changes, this keeps start-up going
   # (instead of stopping at "Press Enter to continue"), and dice-repair puts the ID right.
   if grep -Eq '^[^#]+[[:space:]]/boot/firmware[[:space:]]+vfat[[:space:]]+defaults[[:space:]]' /etc/fstab; then
     sed -i -E 's#^([^#]+[[:space:]]/boot/firmware[[:space:]]+vfat[[:space:]]+)defaults([[:space:]])#\1defaults,nofail,x-systemd.before=local-fs.target,x-systemd.device-timeout=20s\2#' /etc/fstab
+  fi
+fi
+# On a Pi, the desktop owns the screen (tty1): no login prompt there to fight it for the screen,
+# and never Raspberry Pi OS's username wizard. This also puts right a card made from the 2.8.1
+# or 2.8.2 image, where the first start had switched them (and SSH) back on.
+if [ "$PI" = 1 ]; then
+  systemctl mask userconfig.service 2>/dev/null || true
+  systemctl disable getty@tty1.service 2>/dev/null || true
+  # SSH on with the image's password still "dice" is an open door: off, until it's asked for
+  # (Settings, This computer, or "ssh" in dice.json, which also make you set a password)
+  if [ -z "$IMAGE" ] && [ -n "$WHO1000" ] && [ -f "$BOOT/DICE-README.txt" ] && systemctl is-enabled ssh.service >/dev/null 2>&1; then
+    HASH=$(getent shadow "$WHO1000" 2>/dev/null | cut -d: -f2 || true)
+    if [ -n "$HASH" ] && perl -e 'exit(crypt("dice", $ARGV[0]) eq $ARGV[0] ? 0 : 1)' "$HASH" 2>/dev/null; then
+      systemctl disable ssh.service ssh.socket 2>/dev/null || true
+      echo "SSH was on with the password still \"dice\", so it's off now. Settings, This computer, turns it on (after setting a password)."
+    fi
+  fi
+  # NetworkManager does the network: systemd-networkd beside it only makes start-up wait
+  if systemctl is-enabled NetworkManager.service >/dev/null 2>&1; then
+    systemctl disable systemd-networkd.service systemd-networkd.socket systemd-networkd-wait-online.service 2>/dev/null || true
   fi
 fi
 if [ "$IMAGE" = pc ]; then
@@ -173,6 +216,21 @@ if [ -n "$CODE" ]; then
   fi
 else
   echo "No setup code, so DiceOS will ask the questions on the screen."
+fi
+
+# An image's first start: systemd "presets" every service, and anything without a rule is
+# switched ON (Raspberry Pi OS's username wizard, a login prompt on the desktop's screen, SSH,
+# systemd-networkd...). This rule list keeps every service exactly as the image was made.
+if [ -n "$IMAGE" ]; then
+  mkdir -p /etc/systemd/system-preset
+  {
+    echo "# DiceOS: on the first start, keep each service as the image was made (install.sh)."
+    echo "disable userconfig.service"
+    echo "disable getty@.service"
+    find /etc/systemd/system -mindepth 2 -maxdepth 2 -type l \( -path '*.wants/*' -o -path '*.requires/*' -o -path '*.upholds/*' \) -printf '%f\n' \
+      | sed -e '/^getty@/d' -e '/^userconfig/d' | sort -u | sed 's/^/enable /'
+    echo "disable *"
+  } > /etc/systemd/system-preset/00-dice.preset
 fi
 
 if [ -z "$IMAGE" ]; then

@@ -184,6 +184,64 @@ class BootTest(unittest.TestCase):
         done, problems = boot.apply({'files': 'dice-files.zip'}, src=os.path.join(self.tmp, 'dice.json'))
         self.assertTrue(any('wasn\'t next to dice.json' in p for p in problems))
 
+    @unittest.skipUnless(__import__('importlib').util.find_spec('yaml'), 'PyYAML (in the image) isn\'t here')
+    def test_reads_raspberry_pi_imagers_settings(self):
+        # Raspberry Pi Imager's "OS customisation" writes cloud-init files; DiceOS reads them itself
+        folder = os.path.join(self.tmp, 'bootfs')
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'user-data'), 'w') as f:
+            f.write('#cloud-config\nhostname: dhruv-pi\nmanage_etc_hosts: true\ntimezone: America/New_York\n'
+                    'keyboard:\n  model: pc105\n  layout: "us"\n'
+                    'users:\n- name: dhruv\n  groups: users,sudo\n  shell: /bin/bash\n  lock_passwd: false\n'
+                    '  passwd: $5$abcd$0123456789abcdefABCDEF\n  ssh_authorized_keys:\n    - ssh-ed25519 AAAAC3Nza dhruv@mac\n'
+                    'enable_ssh: true\nrpi:\n  interfaces:\n    serial: true\n')
+        with open(os.path.join(folder, 'network-config'), 'w') as f:
+            f.write('network:\n  version: 2\n  wifis:\n    renderer: NetworkManager\n    wlan0:\n      dhcp4: true\n'
+                    '      regulatory-domain: "US"\n      access-points:\n        "Home Net":\n          password: "wifi pass"\n      optional: true\n')
+        cfg, used = boot.imager_settings(folder)
+        self.assertEqual(cfg['computer'], 'dhruv-pi')
+        self.assertEqual(cfg['timezone'], 'America/New_York')
+        self.assertEqual(cfg['keyboard'], 'us')
+        self.assertEqual(cfg['password_hash'], '$5$abcd$0123456789abcdefABCDEF')
+        self.assertEqual(cfg['ssh_keys'], ['ssh-ed25519 AAAAC3Nza dhruv@mac'])
+        self.assertTrue(cfg['ssh'])
+        self.assertEqual(cfg['wifi'], {'ssid': 'Home Net', 'password': 'wifi pass', 'country': 'US'})
+        self.assertEqual(len(used), 2)
+        # once used, only a note is left (they held passwords), and nothing is read twice
+        boot.scrub_imager(used)
+        self.assertNotIn('wifi pass', open(os.path.join(folder, 'network-config')).read())
+        self.assertEqual(boot.imager_settings(folder), ({}, []))
+
+    @unittest.skipUnless(__import__('importlib').util.find_spec('yaml'), 'PyYAML (in the image) isn\'t here')
+    def test_raspberry_pi_os_own_example_files_change_nothing(self):
+        # the image's own user-data and network-config are all comments
+        folder = os.path.join(self.tmp, 'bootfs')
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'user-data'), 'w') as f:
+            f.write('#cloud-config\n\n# This is the user-data configuration file for cloud-init.\n#hostname: raspberrypi\n')
+        with open(os.path.join(folder, 'network-config'), 'w') as f:
+            f.write('# netplan\n#network:\n#  version: 2\n')
+        self.assertEqual(boot.imager_settings(folder), ({}, []))
+        self.assertEqual(boot.imager_settings(os.path.join(self.tmp, 'nowhere')), ({}, []))
+
+    def test_scrambled_password_and_ssh_keys(self):
+        import pwd
+        home = os.path.join(self.tmp, 'home')
+        os.makedirs(home)
+        real = boot.pwd.getpwnam
+        self.addCleanup(setattr, boot.pwd, 'getpwnam', real)
+        boot.pwd.getpwnam = lambda n: pwd.struct_passwd(('dice', 'x', os.getuid(), os.getgid(), '', home, '/bin/bash'))
+        done, problems = boot.apply({'password_hash': '$y$j9T$salt$hash', 'ssh_keys': ['ssh-ed25519 AAAA me', 'not a key'], 'ssh': True})
+        self.assertIn((['chpasswd', '-e'], 'dice:$y$j9T$salt$hash\n'), self.ran)
+        self.assertIn('systemctl enable --now ssh', self.cmds())  # a password was set, so SSH may go on
+        self.assertEqual(open(os.path.join(home, '.ssh', 'authorized_keys')).read(), 'ssh-ed25519 AAAA me\n')
+        self.assertFalse(problems, problems)
+        # and a password that isn't a scrambled one isn't used
+        self.ran.clear()
+        done, problems = boot.apply({'password_hash': 'plain words', 'ssh': True})
+        self.assertNotIn(['chpasswd', '-e'], [c for c, _ in self.ran])
+        self.assertTrue(problems)
+
     def test_installs_the_apps_once_online(self):
         boot.online = lambda host='dl.flathub.org': True
         real_which = boot.shutil.which

@@ -17,7 +17,7 @@ An operating system for the Raspberry Pi and for PCs, made of pixel worlds. Your
 
 1. On the website, fill in **Make it yours** and press **Save dice.json**.
 2. Download **dice-arm64.img.xz** from this project's Releases.
-3. Write it onto a microSD card or an NVMe drive with Raspberry Pi Imager: Operating System, **Use custom**, pick the file. Say **No** to OS customisation (dice.json does that).
+3. Write it onto a microSD card or an NVMe drive with Raspberry Pi Imager: Operating System, **Use custom**, pick the file. OS customisation is optional: DiceOS uses its Wi-Fi, time zone, keyboard, computer name and password (the user name stays `dice`), or a dice.json does all of that and more.
 4. When it's written, the card shows up as a drive called **bootfs**. Drag `dice.json` onto it.
 5. Put it in the Pi and switch it on. The first start says **Setting up** under the turning die and takes a minute or two (the card is made to fill all its space and the Pi gets its own IDs). There's nothing to press.
 

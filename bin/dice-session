@@ -14,9 +14,10 @@ if [ -n "$ROT" ] && [ "$ROT" != 0 ] && command -v wlr-randr >/dev/null 2>&1; the
   [ -n "$OUT" ] && wlr-randr --output "$OUT" --transform "$ROT"
 fi
 
-# wait for the system helper
+# wait for the system helper (up to a minute: the first start on a slow card takes a while, and
+# Chromium showing "can't be reached" instead would stay that way)
 i=0
-while [ $i -lt 100 ]; do
+while [ $i -lt 300 ]; do
   curl -s -o /dev/null http://127.0.0.1:7070/healthz && break
   i=$((i + 1)); sleep 0.2
 done

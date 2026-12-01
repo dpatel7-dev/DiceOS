@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.8.3
+
+- **Fixed: a black screen after "Setting up" on a new Pi card.** On its very first start, systemd switches on every service that has no rule saying otherwise. That woke Raspberry Pi OS's own "new username" wizard on a hidden screen, and a login prompt that stopped the desktop from starting. The image now keeps every service exactly as it was made (a preset rule list), the wizard is masked for good, and the desktop's screen is the one shown.
+- The same first start had also switched on SSH with the image's password, "dice". It stays off now until you turn it on. Updating a card made from 2.8.1 or 2.8.2 puts all of this right too.
+- The desktop starts more surely: when systemd refuses to start it, dice-boot says why and tries again, instead of leaving the screen black.
+- **Wi-Fi works on the first start.** Raspberry Pi OS keeps Wi-Fi switched off until a country is chosen, so Settings, Wi-Fi said "No networks in range". The image starts with Wi-Fi on (US rules until told otherwise), and looking for networks switches Wi-Fi on if it's off.
+- **An American start:** a US keyboard (the image's British one swapped " and @, so Wi-Fi passwords came out wrong), New York's time and US English, until dice.json, Raspberry Pi Imager or Settings say otherwise.
+- **Raspberry Pi Imager's "OS customisation" is used.** With cloud-init off it was ignored. DiceOS now reads Imager's settings itself: Wi-Fi, time zone, keyboard, computer name, password (the user name stays "dice") and SSH keys, then wipes the passwords out of those files. A dice.json still has the last word.
+- The start-up screen stays up, saying what's happening, until the desktop is on its way, instead of going black while dice.json joins the Wi-Fi.
+- **DICE-LAST-START.txt:** two minutes after every start, DiceOS writes how the start went on the card's bootfs drive (whether the desktop started, which screen was showing, any errors), so a black screen can be looked into from any computer.
+
 ## 2.8.2
 
 - **Fixed: the screen flashed and reloaded every few seconds after starting.** DiceWeb mistook DiceOS 2.8.1 for an update it hadn't loaded yet (its own number was 2.8.0), so it kept reloading. It now reloads only when DiceOS really changes. (DiceWeb 2.8.2.)

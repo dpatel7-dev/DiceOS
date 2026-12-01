@@ -922,7 +922,14 @@ class FirstStartTest(unittest.TestCase):
         # the image never waits for a key behind the start-up screen
         self.assertIn('systemctl mask systemd-firstboot.service', install)
         self.assertIn('/etc/cloud/cloud-init.disabled', install)
-        self.assertIn('systemctl disable userconfig.service', install)
+        self.assertIn('systemctl mask userconfig.service', install)  # masked: disabling wasn't enough
+        # the first start switches on every service without a rule: the image keeps them as made
+        self.assertIn('/etc/systemd/system-preset/00-dice.preset', install)
+        self.assertIn('echo "disable *"', install)
+        self.assertIn('systemctl disable getty@tty1.service', install)
+        self.assertIn('dice-report.timer', install)
+        with open(os.path.join(self.REPO, 'system', 'dice-boot.service')) as f:
+            self.assertIn('Before=plymouth-quit.service', f.read())  # the splash stays until the desktop is coming
         self.assertIn('dice-firstboot.service', install)
         self.assertIn('emergency.service.d', install)
         with open(os.path.join(self.REPO, 'system', 'emergency-dice.conf')) as f:
@@ -936,8 +943,87 @@ class FirstStartTest(unittest.TestCase):
                 script = f.read()
             for hook in ('SetUpdateStatusFunction', 'SetDisplayQuestionFunction', 'SetDisplayPasswordFunction', 'SetDisplayNormalFunction'):
                 self.assertIn(hook, script)
-        for name in ('dice-firstboot', 'dice-repair', 'dice-rescue'):
+        for name in ('dice-firstboot', 'dice-repair', 'dice-rescue', 'dice-report'):
             self.assertTrue(os.access(os.path.join(self.REPO, 'bin', name), os.X_OK), name)
+
+    def test_wifi_comes_on_to_find_networks(self):
+        # Raspberry Pi OS starts with Wi-Fi off: looking for networks switches it on first
+        ran = []
+        answers = {('nmcli', 'radio', 'wifi'): (0, 'disabled\n')}
+        real_run, real_has, real_sleep = diced.run, diced.has, diced.time.sleep
+        diced.run = lambda cmd, **kw: (ran.append(cmd), answers.get(tuple(cmd), (0, '*:Home Net:80:WPA2\n:Cafe:40:--\n')))[1]
+        diced.has = lambda name: True
+        diced.time.sleep = lambda s: None
+        try:
+            nets = diced.System.wifi_list(diced.System.__new__(diced.System))
+        finally:
+            diced.run, diced.has, diced.time.sleep = real_run, real_has, real_sleep
+        self.assertIn(['rfkill', 'unblock', 'wifi'], ran)
+        self.assertIn(['nmcli', 'radio', 'wifi', 'on'], ran)
+        self.assertLess(ran.index(['nmcli', 'radio', 'wifi', 'on']), ran.index(['nmcli', 'dev', 'wifi', 'rescan']))
+        self.assertEqual([n['ssid'] for n in nets['networks']], ['Home Net', 'Cafe'])
+
+    def test_image_starts_american_with_wifi_on(self):
+        with open(os.path.join(self.REPO, 'install.sh')) as f:
+            install = f.read()
+        self.assertIn('XKBLAYOUT="us"', install)
+        self.assertIn('America/New_York', install)
+        self.assertIn('cfg80211.ieee80211_regdom=US', install)
+        self.assertIn('WirelessEnabled=true', install)
+
+    def test_first_start_keeps_services_as_made(self):
+        # the preset list install.sh writes: what's on stays on, the wizard and tty1's login
+        # prompt stay off, and everything else ("disable *") isn't switched on by the first start
+        import fnmatch
+        import re
+        import subprocess
+        with open(os.path.join(self.REPO, 'install.sh')) as f:
+            install = f.read()
+        block = re.search(r'\n  \{\n(.*?)\n  \} > /etc/systemd/system-preset/00-dice.preset', install, re.S).group(1)
+        tmp = tempfile.mkdtemp()
+        try:
+            etc = os.path.join(tmp, 'system')
+            for d, unit in (('multi-user.target.wants', 'dice.service'), ('multi-user.target.wants', 'NetworkManager.service'),
+                            ('timers.target.wants', 'dice-update.timer'), ('getty.target.wants', 'getty@tty1.service')):
+                os.makedirs(os.path.join(etc, d), exist_ok=True)
+                os.symlink('/usr/lib/systemd/system/' + unit, os.path.join(etc, d, unit))
+            out = subprocess.run(['bash', '-c', '{\n' + block.replace('/etc/systemd/system', etc) + '\n}'], capture_output=True, text=True, check=True).stdout
+            rules = [l.split()[:2] for l in out.splitlines() if l and not l.startswith('#')]
+
+            def preset(unit):
+                return next((verb for verb, pat in rules if fnmatch.fnmatch(unit, pat)), 'enable')
+            for unit in ('dice.service', 'NetworkManager.service', 'dice-update.timer'):
+                self.assertEqual(preset(unit), 'enable', unit)
+            for unit in ('userconfig.service', 'getty@.service', 'ssh.service', 'systemd-networkd.service', 'anything-else.service'):
+                self.assertEqual(preset(unit), 'disable', unit)
+            self.assertEqual(rules[-1], ['disable', '*'])
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_desktop_start_is_tried_again(self):
+        sys.path.insert(0, os.path.join(self.REPO, 'bin'))
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader('dice_boot_t', os.path.join(self.REPO, 'bin', 'dice-boot'))
+        spec = importlib.util.spec_from_loader('dice_boot_t', loader)
+        boot = importlib.util.module_from_spec(spec)
+        loader.exec_module(boot)
+        calls = []
+        answers = iter([(1, "Transaction for dice-session@dice.service/start is destructive"), (0, '')])
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            return next(answers) if 'start' in cmd else (0, '')
+        boot.sh, boot.time.sleep = fake, lambda s: None
+        try:
+            self.assertTrue(boot.start_desktop('dice'))
+        finally:
+            import time as real_time
+            boot.time.sleep = real_time.sleep
+        starts = [c for c in calls if 'start' in c]
+        self.assertEqual(len(starts), 2)
+        self.assertIn('getty@tty1.service', calls[0])  # the login prompt goes first
+        self.assertIn(['chvt', '1'], calls)  # and the desktop's screen is the one shown
 
     def test_desktop_reloads_only_when_diceos_changes(self):
         # DiceWeb picks up a new DiceOS by reloading. It must compare DiceOS's version with the one

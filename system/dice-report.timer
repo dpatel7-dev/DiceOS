@@ -1,0 +1,8 @@
+[Unit]
+Description=Two minutes after starting, DiceOS notes how the start went (DICE-LAST-START.txt)
+
+[Timer]
+OnBootSec=2min
+
+[Install]
+WantedBy=timers.target

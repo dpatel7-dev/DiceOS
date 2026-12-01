@@ -301,7 +301,35 @@ def apply(cfg, quiet=False, src=None):
         (done if code == 0 else problems).append('Set your password' if code == 0 else 'The password couldn\'t be set: ' + out)
         if code == 0:
             settings['password_set'] = True
-    pw_ok = (pw and settings.get('password_set')) or before.get('password_set')
+    # (Raspberry Pi Imager gives the password already scrambled, the way /etc/shadow keeps it)
+    pw_hash = str(cfg.get('password_hash') or '')
+    if pw_hash and who and not pw:
+        if re.fullmatch(r'\$[\w$./=-]+', pw_hash):
+            code, out = sh(['chpasswd', '-e'], input='%s:%s\n' % (who, pw_hash))
+            (done if code == 0 else problems).append('Set your password (the one from Raspberry Pi Imager; your user name is still %s)' % who if code == 0 else 'The password couldn\'t be set: ' + out)
+            if code == 0:
+                settings['password_set'] = True
+        else:
+            problems.append('The password from Raspberry Pi Imager wasn\'t one DiceOS could use, so it wasn\'t changed.')
+    pw_ok = ((pw or pw_hash) and settings.get('password_set')) or before.get('password_set')
+    keys = [str(k).strip() for k in (cfg.get('ssh_keys') or []) if re.match(r'(ssh-|ecdsa-|sk-)\S+ \S+', str(k).strip())]
+    if keys and who:
+        try:
+            pw_ent = pwd.getpwnam(who)
+            folder = os.path.join(pw_ent.pw_dir, '.ssh')
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            kpath = os.path.join(folder, "authorized_keys")
+            have = open(kpath).read().splitlines() if os.path.isfile(kpath) else []
+            with open(kpath, "a") as f:
+                for k in keys:
+                    if k not in have:
+                        f.write(k + '\n')
+            for x in (folder, kpath):
+                os.chown(x, pw_ent.pw_uid, pw_ent.pw_gid)
+            os.chmod(kpath, 0o600)
+            done.append('Added %d SSH key%s' % (len(keys), '' if len(keys) == 1 else 's'))
+        except (KeyError, OSError) as e:
+            problems.append('The SSH keys weren\'t added: %s' % e)
 
     # Wi-Fi
     wifi = cfg.get('wifi') or {}
@@ -401,6 +429,92 @@ def apply(cfg, quiet=False, src=None):
     return done, problems
 
 
+def bootfs():
+    for d in ('/boot/firmware', '/boot'):
+        if os.path.isfile(os.path.join(d, 'config.txt')) or os.path.isfile(os.path.join(d, 'cmdline.txt')):
+            return d
+    return None
+
+
+def imager_settings(folder):
+    """Raspberry Pi Imager's "OS customisation" (or cloud-init files written by hand): user-data
+    and network-config on the bootfs drive, as dice.json settings. DiceOS switches cloud-init
+    itself off (on the first start it printed a screenful of errors), so it reads them here.
+    Gives (settings, the files they came from)."""
+    try:
+        import yaml
+    except ImportError:
+        return {}, []
+    cfg, used = {}, []
+
+    def read_yaml(name):
+        p = os.path.join(folder, name)
+        if not os.path.isfile(p):
+            return None, p
+        try:
+            with open(p, encoding='utf-8-sig') as f:
+                data = yaml.safe_load(f)
+        except (OSError, ValueError, yaml.YAMLError) as e:
+            log('could not read %s: %s' % (p, e))
+            return None, p
+        return (data if isinstance(data, dict) else None), p
+
+    ud, p = read_yaml('user-data')
+    if ud:
+        if isinstance(ud.get('hostname'), str):
+            cfg['computer'] = ud['hostname']
+        if isinstance(ud.get('timezone'), str):
+            cfg['timezone'] = ud['timezone']
+        kb = ud.get('keyboard')
+        if isinstance(kb, dict) and kb.get('layout'):
+            cfg['keyboard'] = str(kb['layout']) + ('(%s)' % kb['variant'] if kb.get('variant') else '')
+        for u in ud.get('users') or []:
+            if not isinstance(u, dict):
+                continue
+            if u.get('plain_text_passwd'):
+                cfg['password'] = str(u['plain_text_passwd'])
+            elif u.get('passwd') or u.get('hashed_passwd'):
+                cfg['password_hash'] = str(u.get('passwd') or u.get('hashed_passwd'))
+            if isinstance(u.get('ssh_authorized_keys'), list):
+                cfg['ssh_keys'] = u['ssh_authorized_keys']
+            break
+        if ud.get('enable_ssh') is True or (ud.get('ssh_pwauth') is True and ('password' in cfg or 'password_hash' in cfg)):
+            cfg['ssh'] = True
+        if cfg:
+            used.append(p)
+    nc, p = read_yaml('network-config')
+    if nc:
+        net = nc.get('network') if isinstance(nc.get('network'), dict) else nc
+        wifis = net.get('wifis') if isinstance(net.get('wifis'), dict) else {}
+        for name, w in wifis.items():
+            if not isinstance(w, dict) or not isinstance(w.get('access-points'), dict) or not w['access-points']:
+                continue
+            ssid, ap = next(iter(w['access-points'].items()))
+            ap = ap if isinstance(ap, dict) else {}
+            wifi = {'ssid': str(ssid)}
+            if ap.get('password'):
+                wifi['password'] = str(ap['password'])
+            if ap.get('hidden'):
+                wifi['hidden'] = True
+            if w.get('regulatory-domain'):
+                wifi['country'] = str(w['regulatory-domain'])
+            cfg['wifi'] = wifi
+            used.append(p)
+            break
+    return cfg, used
+
+
+def scrub_imager(paths):
+    """Imager's files held passwords: once used, only a note is left in them."""
+    for p in paths:
+        try:
+            with open(p, 'w') as f:
+                f.write(('#cloud-config\n' if p.endswith('user-data') else '') +
+                        '# DiceOS used these settings on %s, then wiped them out of here (they held passwords).\n' % time.strftime('%Y-%m-%d %H:%M'))
+        except OSError as e:
+            log('could not tidy up %s: %s' % (p, e))
+
+
 def scrub(path, cfg, mnt):
     """Wipe the passwords out of the file and rename it, so it only applies once."""
     # dice-files.zip has been copied: off the Pi's small bootfs drive, or renamed on a USB stick
@@ -438,6 +552,25 @@ def scrub(path, cfg, mnt):
         sh(['umount', mnt])
 
 
+def start_desktop(who):
+    """Starts the desktop on the screen (tty1). A login prompt waiting for the same screen made
+    systemd refuse to ("the transaction is destructive"), and the screen stayed black, so that
+    goes first, and a refusal is tried again and written down instead of ignored."""
+    unit = 'dice-session@%s.service' % who
+    for attempt in range(3):
+        sh(['systemctl', '--no-block', 'stop', 'getty@tty1.service', 'userconfig.service'], timeout=20)
+        code, out = sh(['systemctl', '--no-block', 'start', unit], timeout=30)
+        if code == 0:
+            log('started the desktop for ' + who)
+            # its screen is the one shown, whatever switched screens while starting up (once, at
+            # start-up: not every time the desktop restarts, so Ctrl+Alt+F2 stays usable)
+            sh(['chvt', '1'], timeout=5)
+            return True
+        log('the desktop didn\'t start (try %d): %s' % (attempt + 1, out))
+        time.sleep(3)
+    return False
+
+
 def main():
     if os.geteuid() != 0:
         sys.exit('dice-boot needs to run as root (it runs by itself at start-up).')
@@ -460,23 +593,27 @@ def main():
         if mnt:
             sh(['umount', mnt])
         path = None
-    if path:
-        cfg = load(path)
+    folder = bootfs()
+    imager, imager_files = imager_settings(folder) if folder else ({}, [])
+    cfg = load(path) if path else None
+    if path and cfg is None and mnt:
+        sh(['umount', mnt])
+    if cfg is not None or imager:
+        show('Setting things up the way your dice.json says...' if cfg is not None else 'Setting things up the way Raspberry Pi Imager says...')
+        both = dict(imager)
+        both.update(cfg or {})  # dice.json has the last word
+        done, problems = apply(both, src=path if cfg is not None else None)
+        for d in done:
+            log('done: ' + d)
+        for p in problems:
+            log('problem: ' + p)
         if cfg is not None:
-            show('Setting things up the way your dice.json says...')
-            done, problems = apply(cfg, src=path)
-            for d in done:
-                log('done: ' + d)
-            for p in problems:
-                log('problem: ' + p)
             scrub(path, cfg, mnt)
-        elif mnt:
-            sh(['umount', mnt])
+        scrub_imager(imager_files)
     who = user()
     if who and '--no-session' not in sys.argv:
         show('Starting DiceOS...')
-        sh(['systemctl', '--no-block', 'start', 'dice-session@%s.service' % who])
-        log('started the desktop for ' + who)
+        start_desktop(who)
         # this start went fine: if one went wrong before, dice-rescue counts afresh next time
         try:
             os.remove('/var/lib/dice/rescue-tries')

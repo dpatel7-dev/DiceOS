@@ -1520,9 +1520,22 @@ class System:
                 return {'ssid': parts[1], 'signal': int(parts[2]) if parts[2].isdigit() else None}
         return {'ssid': None, 'signal': None}
 
+    def wifi_radio(self):
+        """Wi-Fi switched on, so networks can be found and joined. (Raspberry Pi OS starts with it
+        off until a country is chosen, so the first start's list of networks was empty.)"""
+        code, out = run(['nmcli', 'radio', 'wifi'], timeout=5)
+        if code == 0 and out.strip() == 'disabled':
+            if has('rfkill'):
+                run(['rfkill', 'unblock', 'wifi'], timeout=5)
+            run(['nmcli', 'radio', 'wifi', 'on'], timeout=8)
+            time.sleep(3)  # a moment to find the networks around
+            return True
+        return False
+
     def wifi_list(self):
         if not has('nmcli'):
             return {'error': 'Wi-Fi settings need NetworkManager (nmcli), which isn\'t on this computer.'}
+        self.wifi_radio()
         run(['nmcli', 'dev', 'wifi', 'rescan'], timeout=8)
         code, out = run(['nmcli', '-t', '-f', 'IN-USE,SSID,SIGNAL,SECURITY', 'dev', 'wifi', 'list'], timeout=10)
         if code:
@@ -1540,6 +1553,7 @@ class System:
     def wifi_connect(self, ssid, password=None):
         if not ssid:
             return {'ok': False, 'error': 'Which network?'}
+        self.wifi_radio()
         cmd = ['nmcli', 'dev', 'wifi', 'connect', ssid] + (['password', password] if password else [])
         code, out = run(cmd, timeout=40)
         return {'ok': code == 0, 'error': None if code == 0 else friendly_nm(out)}
