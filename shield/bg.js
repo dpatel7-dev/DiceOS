@@ -76,8 +76,26 @@ function view(host) {
   };
 }
 
-async function fromShell(m) {
+// SereneTab on DiceOS shows websites inside its own tabs. Most big sites send a header that says
+// "don't show me inside another page", which used to send them off to a slow window of their own.
+// In the desktop's own tab, and only there, Shield takes those headers off pages shown inside it.
+// (A session rule: it goes when Chromium closes, and the desktop asks again when it starts.)
+const FRAME_RULE = 9000;
+async function frames(tabId, on) {
+  const add = on && Number.isInteger(tabId) && tabId >= 0 ? [{ id: FRAME_RULE, priority: 1000,
+    action: { type: 'modifyHeaders', responseHeaders: [{ header: 'x-frame-options', operation: 'remove' }, { header: 'content-security-policy', operation: 'remove' }] },
+    condition: { resourceTypes: ['sub_frame'], tabIds: [tabId] } }] : [];
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [FRAME_RULE], addRules: add });
+  return { frames: !!add.length };
+}
+
+async function fromShell(m, sender) {
   await load();
+  if (m.cmd === 'frames') {
+    const tab = sender && sender.tab, from = sender && (sender.origin || sender.url || '');
+    if (!tab || !/^http:\/\/(127\.0\.0\.1|localhost):7070(\/|$)/.test(from)) return { frames: false };
+    return frames(tab.id, m.on !== false);
+  }
   const h = site(m.site);
   let changed = false;
   if (m.cmd === 'set') { ['on', 'yt'].forEach((k) => { if (typeof m[k] === 'boolean') { S[k] = m[k]; changed = true; } }); }
@@ -95,7 +113,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     await load();
     if (m.t === 'page') { const h = site(m.host); return { on: S.on && !under(h, S.paused), yt: S.yt }; }
     if (m.t === 'hid') { count(m.host, Math.min(200, m.n | 0)); return {}; }
-    if (m.t === 'shell') return fromShell(m);
+    if (m.t === 'shell') return fromShell(m, sender);
     return null;
   })().then(reply, () => reply(null));
   return true;

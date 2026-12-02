@@ -284,6 +284,13 @@
     if (ev.tv === 'on') { if (D.asleep) D.wake(); return; }
     if (ev.learned != null) { D.emit('learned', ev.learned); return; }
     if (ev.voice) { D.emit('voice', ev.voice); return; }
+    if (ev.link) { D.emit('link-ev', ev.link); return; } // DiceLink's doorbell, heard by diced
+    // Super + Esc, or Home on the remote, with a website's window on top: that window closes
+    if (ev.closepop) { if (D.sys && D.sys.closePopup) D.sys.closePopup(); return; }
+    if (ev.a === 'home' && D.sys && D.sys.hasPopup) {
+      if (ev.down !== false && D.sys.hasPopup()) { D.sys.closePopup(); R.ateHome = true; return; }
+      if (ev.down === false && R.ateHome) { R.ateHome = false; return; }
+    }
     // a link from another app on DiceOS (dice-open): it opens in SereneTab
     if (typeof ev.browse === 'string') { if (D.asleep) D.wake(); if (D.browse) D.browse(ev.browse); return; }
     if (ev.a && 'down' in ev) return held(ev);

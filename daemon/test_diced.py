@@ -874,6 +874,91 @@ class DiceLinkTest(unittest.TestCase):
         os.close(w)
 
 
+class WantedAppsTest(unittest.TestCase):
+    def test_the_apps_picked_on_the_website_install_in_diced(self):
+        tmp = tempfile.mkdtemp()
+        apps = diced.Apps(root=tmp, wanted=os.path.join(tmp, 'wanted.json'))
+        apps.want(['org.videolan.VLC', 'bad id', 'com.valvesoftware.Steam'])
+        self.assertEqual(json.load(open(apps.wanted)), ['org.videolan.VLC', 'com.valvesoftware.Steam'])
+        got, done = [], {'org.videolan.VLC': 'done', 'com.valvesoftware.Steam': 'failed'}
+        apps.online = lambda: True
+        apps.has_flatpak = apps.has_flathub = lambda: True
+        apps.catalog = lambda: [{'id': 'org.videolan.VLC'}]
+        apps.installed = lambda fresh=False: []
+        apps.install = lambda a: got.append(a) or {'key': a}
+        apps.wait_job = lambda key, poll=2.0: {'state': done[key]}
+        self.assertFalse(apps.install_wanted())  # VLC in; Steam isn't on Flathub for this computer: tries again
+        self.assertEqual(json.load(open(apps.wanted)), ['com.valvesoftware.Steam'])
+        apps.install_wanted()
+        self.assertTrue(apps.install_wanted())  # (three goes, then it gives up on it)
+        self.assertEqual(json.load(open(apps.wanted)), [])
+        self.assertEqual(got, ['org.videolan.VLC', 'com.valvesoftware.Steam', 'com.valvesoftware.Steam', 'com.valvesoftware.Steam'])
+
+    def test_waits_for_the_internet(self):
+        tmp = tempfile.mkdtemp()
+        apps = diced.Apps(root=tmp, wanted=os.path.join(tmp, 'wanted.json'))
+        apps.want(['org.videolan.VLC'])
+        apps.online = lambda: False
+        self.assertFalse(apps.install_wanted())
+        self.assertTrue(diced.Apps(root=tmp, wanted=os.path.join(tmp, 'none.json')).install_wanted())
+
+    def test_an_app_that_stops_straight_away_says_why(self):
+        apps = diced.Apps(root='/nonexistent')
+        r = apps.launch([sys.executable, '-c', 'import sys; print("error: cannot open display"); sys.exit(1)'], 'GIMP', 'app', 'org.gimp.GIMP', watch=5)
+        self.assertFalse(r['ok'])
+        self.assertIn('GIMP stopped straight away: cannot open display', r['error'])
+        self.assertTrue(apps.launch([sys.executable, '-c', 'import time; time.sleep(3)'], 'Fine', 'app', 'x.y.z', watch=0.3)['ok'])
+        apps.close_front()
+
+
+class DoorbellTest(unittest.TestCase):
+    def bell(self, standby=True):
+        ev, woke, wol = [], [], []
+        b = diced.Doorbell(lambda: standby, lambda: woke.append(1), wol.append, ev.append)
+        b.thread = threading.current_thread()  # (no background loop in the tests)
+        return b, ev, woke, wol
+
+    def test_rings_wake_a_pc_that_is_off_like_a_tv(self):
+        b, ev, woke, wol = self.bell()
+        host = 'a' * 32
+        self.assertTrue(b.set({'host': host, 'hub': 'https://djp7.pythonanywhere.com'})['ok'])
+        asked = []
+        b.get = lambda path: asked.append(path) or {'wake': True, 'at': 123, 'on': True, 'asleep': True}
+        self.assertEqual(b.check(1000), ['rang'])
+        self.assertEqual(asked, ['/dice/link/%s/state' % host])
+        self.assertEqual((woke, ev), ([1], [{'link': {'t': 'rang', 'at': 123}}]))
+        self.assertEqual(b.check(1002), [])  # (not again straight away)
+
+    def test_only_listens_for_its_own_bell_while_off(self):
+        b, ev, woke, wol = self.bell(standby=False)
+        b.set({'host': 'b' * 32})
+        b.get = lambda path: self.fail('it asked while the screen was on (the page does it then)')
+        self.assertEqual(b.check(1000), [])
+
+    def test_helping_wake_a_pc_that_is_really_off(self):
+        b, ev, woke, wol = self.bell(standby=False)
+        pc = 'c' * 32
+        self.assertTrue(b.set({'helpers': [{'id': pc, 'mac': 'a4:bb:6d:12:34:56', 'name': 'Desk PC'}], 'hid': 'pi4home'})['ok'])
+        answers = iter([{'wake': False, 'at': 0}, {'wake': True, 'at': 50, 'on': False}, {'wake': True, 'at': 50, 'on': False}])
+        asked = []
+        b.get = lambda path: asked.append(path) or next(answers)
+        self.assertEqual(b.check(1000), [])
+        self.assertEqual(b.check(1011), ['woke:a4:bb:6d:12:34:56'])
+        self.assertEqual(b.check(1022), [])  # the same ring: one wake-up
+        self.assertEqual(wol, ['a4:bb:6d:12:34:56'])
+        self.assertEqual(asked[0], '/dice/link/%s/wake?helper=pi4home' % pc)
+        self.assertEqual(ev[-1]['link']['name'], 'Desk PC')
+
+    def test_refuses_what_isnt_dicelink(self):
+        b, *_ = self.bell()
+        self.assertFalse(b.set({'host': 'nope'})['ok'])
+        self.assertFalse(b.set({'host': 'a' * 32, 'hub': 'http://example.com'})['ok'])
+        self.assertFalse(b.set({'host': 'a' * 32, 'hub': 'https://example.com/x'})['ok'])
+        self.assertFalse(b.set({'helpers': [{'id': 'c' * 32, 'mac': 'a4:bb:6d:12:34:56'}], 'hid': 'bad id!'})['ok'])
+        self.assertTrue(b.set({'helpers': [{'id': 'c' * 32, 'mac': 'not a mac'}]})['ok'])
+        self.assertEqual(b.helps, [])
+
+
 class FirstStartTest(unittest.TestCase):
     """The first start on a new card, and what happens if start-up goes wrong (bin/dice-repair and friends)."""
     REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

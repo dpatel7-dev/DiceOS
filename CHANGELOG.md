@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.0
+
+- **Smooth.** The desktop was stuck at about 7 frames a second on a Raspberry Pi, and keys and the mouse lagged. Three fixes: Chromium now draws with the graphics chip (a Pi's is on Chromium's "maybe not" list, so everything was left to the CPU); a Pi on a 4K TV draws at 1080p and lets the TV make it big (four times fewer dots; Settings, Screen keeps 4K if you like); and DiceWeb 2.9.0's Smooth glass skips the live blur behind every panel. Settings, Performance can turn the graphics chip off if a screen ever draws wrong with it.
+- **SereneTab opens sites in its own tabs**, not in a slow second browser: Shield 2.4 takes off the headers that kept big sites out of other pages, in the desktop's tab only. Signing in, films and music get a window from the desktop's own Chromium, there at once, and Super + Esc closes it.
+- **DiceLink's doorbell wakes a PC that's off like a TV.** diced listens for the doorbell itself (Chromium can slow the page right down while the screen is off), wakes the screen, and, on a device that helps wake others, sends a PC that's really off its Wake-on-LAN packet even while its own screen is off. The desktop no longer gets slowed down while the screen is off at all.
+- **Apps from Flathub.** The apps picked on the website never got installed: the start-up service that read the list stopped when it was done, and took the installing with it. diced installs them now, once it's online, and the Store shows them going in. Apps that only speak X11 (lots of games, Steam, older apps) get the screen through Xwayland now, an app that stops straight away says why in the Store, big apps get up to four hours to download on slow Wi-Fi, and reading Flathub's list happens once instead of once per request (which slowed a Pi right down). The Terminal apps picked on the website install in a service of their own for the same reason.
+- DiceWeb 2.9.0: sizes for the bar on top, the dock and the widgets, This Dice in Settings, About, and the rest in its changelog.
+
 ## 2.8.4
 
 - **Fixed: the PC image's screen stayed black.** Its live system never made its "dice" user (the part of Debian that does that, user-setup, wasn't in the image), so the desktop had no one to start for, and a login prompt kept retrying on its screen. The PC emulator test now shows the start-up log, which is how this was found.

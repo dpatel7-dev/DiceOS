@@ -889,6 +889,7 @@
     const dt = now - (Perf.last || now);
     Perf.last = now;
     Perf.frames.push(dt);
+    if (D.prefs && D.prefs.watchFrames) D.prefs.watchFrames(dt, now);
     if (Perf.frames.length > 120) Perf.frames.shift();
     if (now - (Perf.drawn || 0) < 250) return;
     Perf.drawn = now;

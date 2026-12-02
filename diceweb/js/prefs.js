@@ -149,6 +149,7 @@
     const html = document.documentElement;
     html.dataset.motion = D.state.motion === 'less' ? 'less' : 'full';
     html.dataset.looks = P.looks(D.state.looks);
+    html.classList.toggle('lite', P.smooth());
     html.style.fontSize = { large: '112.5%', larger: '125%' }[D.state.text] || '';
     if (D.S && D.S.setUi) D.S.setUi(D.state.ui);
     if (D.tools && D.tools.applyWarm) D.tools.applyWarm();
@@ -158,6 +159,30 @@
     const looks = P.looks(D.state.looks);
     if (D.sys && !D.sys.info.emulated && (D.sys.settings.looks || 'normal') !== looks && !D.serenePage) D.sys.saveSettings({ looks });
     D.emit('prefs');
+  };
+  // Smooth: the glass without its live blur (Settings → Performance). Blurring what's behind every
+  // panel, again on every frame, is most of what a Raspberry Pi's graphics spend their time on. Auto
+  // turns it on when the screen is falling behind (and on DiceOS on a Raspberry Pi straight away).
+  P.smooth = function () {
+    const m = D.state.smooth || 'auto';
+    if (m === 'on') return true;
+    if (m === 'off') return false;
+    return !!D.state.smoothAuto || (!!D.sys && !D.sys.info.emulated && /aarch64|arm/i.test(navigator.userAgent + ' ' + (navigator.platform || '')));
+  };
+  // (Auto, measured: a few seconds on the desktop under 35 frames a second turns it on, once)
+  let slow = { since: 0, n: 0, sum: 0 };
+  P.watchFrames = function (dt, now) {
+    if (P.smooth() || (D.state.smooth || 'auto') !== 'auto' || document.hidden || !(D.desk && D.desk.on)) { slow.since = 0; return; }
+    if (!slow.since) { slow = { since: now, n: 0, sum: 0 }; return; }
+    if (now - slow.since < 4000) return; // (let opening things settle)
+    if (dt > 0 && dt < 1000) { slow.n++; slow.sum += dt; }
+    if (now - slow.since < 10000) return;
+    const fps = slow.n ? 1000 / (slow.sum / slow.n) : 60;
+    slow.since = 0;
+    if (fps >= 35) return;
+    D.set('smoothAuto', true);
+    P.live();
+    D.toast({ icon: 'chart', c: '#8fd16a', title: 'Switched to Smooth', text: 'The glass is a little more solid now, so everything moves at full speed. Settings, Performance changes it.' });
   };
   // the accent: your colour if you picked one, otherwise the colour of what's picked
   D.tint = (c) => (isHex(D.state.accent) ? D.state.accent : c);

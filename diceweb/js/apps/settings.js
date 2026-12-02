@@ -178,6 +178,25 @@
         pane.appendChild(row('Snap windows', 'Drag a window to an edge or a corner and it fills that part of the screen. Hold the pointer on its maximise button for more layouts.', sw(D.state.snap !== false, (v) => D.set('snap', v), 'dk:snap', 'Snap windows')));
         pane.appendChild(row('Hot corner', 'Push the pointer into the ' + (D.state.deskMac !== false ? 'bottom-left' : 'top-left') + ' corner for the overview of every window.', sw(D.state.hotCorner !== false, (v) => D.set('hotCorner', v), 'dk:hot', 'Hot corner')));
         pane.appendChild(row('Pick up where you left off', 'Your windows come back where they were when DiceOS starts or restarts (SereneTab keeps its tabs too).', sw(D.state.restoreWins !== false, (v) => D.set('restoreWins', v), 'dk:restore', 'Open my windows again')));
+        // how big the bar on top, the dock and the widgets are (100%: the size they were made at)
+        if (D.menubar && D.menubar.setSize) {
+          pane.appendChild(h('<h3 style="margin:22px 0 4px">Sizes</h3>'));
+          pane.appendChild(h('<p class="muted" style="margin:0 0 8px">100% is the size they were made at, and it already fits itself to the screen. Make any of them bigger for a TV across the room, or smaller for more space.</p>'));
+          const sizeRow = (part, title, sub) => {
+            const box = h('<div class="fitbox"><button class="b small" data-nav data-key="sz:' + part + '-" aria-label="Smaller">−</button><b></b><button class="b small" data-nav data-key="sz:' + part + '+" aria-label="Bigger">+</button></div>');
+            const say = () => { box.querySelector('b').textContent = Math.round(D.menubar.size(part) * 100) + '%'; };
+            box.querySelector('[data-key="sz:' + part + '-"]').onclick = () => { D.menubar.setSize(part, D.menubar.size(part) - 0.1); say(); };
+            box.querySelector('[data-key="sz:' + part + '+"]').onclick = () => { D.menubar.setSize(part, D.menubar.size(part) + 0.1); say(); };
+            say();
+            pane.appendChild(row(title, sub, box));
+          };
+          sizeRow('bar', 'The bar on top', 'The menus, the clock and the status icons.');
+          sizeRow('dock', 'The dock', 'The apps along the bottom.');
+          sizeRow('widgets', 'Widgets', 'The clock, the weather, Axiom and the rest on the desktop.');
+          const rz = h('<button class="b small" data-nav data-key="sz:reset">Back to 100%</button>');
+          rz.onclick = () => { ['bar', 'dock', 'widgets'].forEach((p) => D.menubar.setSize(p, 1)); show('desk'); };
+          pane.appendChild(row('All three', '', rz));
+        }
         const wl = Array.isArray(D.state.widgets) ? D.state.widgets : null;
         const wb = h('<button class="b small" data-nav data-key="dk:wid">' + D.glyph('plus', 2) + 'Add a widget</button>');
         wb.onclick = () => { if (D.desk.on && D.deskplus) D.deskplus.gallery(innerWidth / 2 - 200, innerHeight / 3); else D.toast({ icon: 'desktop', title: 'On the desktop', text: 'Right-click the desktop, then Widgets.' }); };
@@ -366,6 +385,13 @@
         pane.appendChild(h('<h2>Performance</h2>'));
         pane.appendChild(row('Overlay', 'Frames a second in the corner of the screen.', seg([[0, 'Off'], [1, 'FPS'], [2, 'Graph'], [3, 'All']], D.state.perf, (v) => { D.set('perf', v); D.perf.show(); }, 'perf:o')));
         pane.appendChild(row('Frame limit for backgrounds', 'The moving pictures. Lower saves battery.', seg([[15, '15'], [30, '30'], [60, '60'], [0, 'None']], D.state.fps, (v) => D.set('fps', v), 'perf:f')));
+        const now = D.prefs.smooth() ? 'Smooth now' : 'Full glass now';
+        pane.appendChild(row('Glass', 'Smooth keeps the look but skips blurring what\'s behind each panel, which is most of a Raspberry Pi\'s work: typing and moving things stay quick. Auto picks Smooth when the screen falls behind (' + now + ').',
+          seg([['auto', 'Auto'], ['on', 'Smooth'], ['off', 'Full glass']], D.state.smooth || 'auto', (v) => { D.set('smooth', v); if (v !== 'auto') D.set('smoothAuto', false); D.prefs.live(); show('perf'); }, 'perf:g')));
+        if (D.sys && !D.sys.info.emulated) {
+          const gpu = !D.sys.settings.screen || D.sys.settings.screen.gpu !== false;
+          pane.appendChild(row('Draw with the graphics chip', 'Much quicker. Turn it off only if the screen ever draws things wrong. It takes effect when the desktop restarts.', sw(gpu, (v) => { D.sys.saveSettings({ screen: Object.assign({}, D.sys.settings.screen || {}, { gpu: v }) }); }, 'perf:gpu', 'Draw with the graphics chip')));
+        }
       },
       start() {
         pane.appendChild(h('<h2>Starting up</h2>'));
@@ -497,6 +523,10 @@
         else pane.appendChild(row('Brightness', 'This screen\'s brightness is set on the screen itself.', null));
         const rot = ((D.sys.settings.screen || {}).rotate) || 0;
         pane.appendChild(row('Turn the screen', 'For screens mounted sideways or upside down. Takes effect when the desktop restarts.', seg([[0, 'Normal'], [90, '90°'], [180, '180°'], [270, '270°']], rot, (v) => D.sys.saveSettings({ screen: Object.assign({}, D.sys.settings.screen, { rotate: v }) }), 'disp:r')));
+        if (/Raspberry Pi/i.test(st.model || '')) {
+          const native = ((D.sys.settings.screen || {}).resolution) === 'native';
+          pane.appendChild(row('Full resolution on a 4K TV', 'Off: a Raspberry Pi draws at 1080p and the TV makes it big, which keeps everything smooth. On: sharper, but slower. Takes effect when the desktop restarts.', sw(native, (v) => D.sys.saveSettings({ screen: Object.assign({}, D.sys.settings.screen, { resolution: v ? 'native' : '' }) }), 'disp:4k', 'Full resolution')));
+        }
         const rs = h('<button class="b small" data-nav data-key="disp:restart">' + D.glyph('restart', 2) + 'Restart desktop</button>');
         rs.onclick = () => D.sys.power('restart-desktop');
         pane.appendChild(row('Restart the desktop', 'Reloads Dice without restarting the computer.', rs));
@@ -519,6 +549,7 @@
         const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Your browser';
         pane.appendChild(h('<div class="srow" style="display:block"><div style="display:flex;gap:16px;align-items:center"><canvas width="64" height="64" style="width:64px;height:64px;border-radius:16px"></canvas><div><b class="pix" style="font-size:1.6rem">' + (D.sys ? 'DiceOS ' + esc(D.sys.info.version) : 'DiceWeb ' + esc(D.version)) + '</b><span class="muted" style="display:block">' + (D.sys ? 'An operating system for your Raspberry Pi or PC.' : 'The DiceOS desktop, in your browser.') + ' Made by Dhruv.</span></div></div></div>'));
         pane.querySelector('canvas').getContext('2d').drawImage(G.face('cubby', 64, G.hexA('#8a8a96', 0.2)), 0, 0);
+        thisDice();
         const st = D.sys && D.sys.status;
         const pi = st ? [['Computer', st.model], ['Name on the network', st.host + (st.ip ? ' (' + st.ip + ')' : '')], ['Temperature', st.temp ? st.temp + ' °C' : 'Unknown'],
           ['Memory', st.mem ? gb(st.mem.used) + ' of ' + gb(st.mem.total) + ' in use' : 'Unknown'], ['Storage', st.disk ? gb(st.disk.used) + ' of ' + gb(st.disk.total) + ' used' : 'Unknown'], ['DiceOS', D.sys.info.version]] : [];
@@ -528,6 +559,45 @@
         pane.appendChild(row('More apps', 'The whole suite lives on the website.', link));
       },
     };
+    // This Dice: the die in 3D (turn it with the pointer), and opened up, everything this Dice is made of,
+    // from the computer up, as it is right now. The DiceOS page on the website opens the same die.
+    function thisDice() {
+      if (!window.DiceGL) return;
+      const box = h('<div class="srow tdice"><canvas aria-label="The Dice die. Drag it to turn it."></canvas><div class="tdice-side"><b>This Dice</b><span class="muted">Drag the die to turn it. Open it to see what it\'s made of, right now.</span><button class="b small" data-nav data-key="ab:open">Open it up</button><ol class="tdice-l" hidden></ol></div></div>');
+      pane.appendChild(box);
+      const cv = box.querySelector('canvas');
+      const die = DiceGL.create(cv, { still: D.reduced(), maxDpr: 1.25, dist: 6.2 });
+      if (!die) { box.remove(); return; }
+      const st = (D.sys && D.sys.status) || {};
+      const on = (v) => (v ? 'On' : 'Off');
+      const L = [
+        ['Your computer', '#f06b1f', st.model || (D.sys ? 'This computer' : 'This browser, on ' + (navigator.platform || 'this computer'))],
+        ['Linux', '#e5544a', D.sys && !D.sys.info.emulated ? 'Debian underneath' : 'Not here: this is DiceWeb, in a browser'],
+        ['diced', '#f5c431', D.sys ? 'DiceOS ' + (st.version || D.sys.info.version || '') : 'Only on DiceOS'],
+        ['The screen', '#8fd16a', screen.width + ' × ' + screen.height + (document.documentElement.classList.contains('lite') ? ', Smooth glass' : ', full glass')],
+        ['DiceWeb', '#2bc4b2', 'Version ' + D.version],
+        ['Shield', '#3a9be8', D.shield && D.shield.available() ? 'Keeping ads out' : 'Only on DiceOS'],
+        ['Deuce', '#4b7bec', st.voice ? 'Listening on this computer' : 'Ready when you ask (Super + C)'],
+        ['DiceLink', '#d39cf5', D.link && D.link.conf ? on(D.link.conf().on) + (D.link.conf().on && D.link.diced ? ', doorbell on' : '') : 'Off'],
+        ['Dice Cloud', '#ff707a', D.cloud && D.cloud.on ? on(D.cloud.on()) : 'Off'],
+      ];
+      const list = box.querySelector('.tdice-l');
+      L.slice().reverse().forEach(([n, c, v]) => { const li = h('<li style="--pc:' + c + '"><b>' + esc(n) + '</b><span>' + esc(v) + '</span></li>'); list.appendChild(li); });
+      let want = 0, drag = null, raf = 0;
+      const btn = box.querySelector('[data-key="ab:open"]');
+      btn.onclick = () => { want = want ? 0 : 1; btn.textContent = want ? 'Close it' : 'Open it up'; list.hidden = !want; };
+      cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* fine */ } });
+      cv.addEventListener('pointermove', (e) => { if (!drag) return; die.drag(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; });
+      const up = () => { if (drag) { die.release(); drag = null; } };
+      cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+      const tick = (now) => {
+        if (!cv.isConnected) return;
+        die.set({ explode: die.explode + (want - die.explode) * 0.12, core: die.core + (want - die.core) * 0.1, zoom: 1.1 - 0.32 * die.explode });
+        die.frame(now);
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    }
     function show(id) {
       cur = id;
       cancelAnimationFrame(raf);

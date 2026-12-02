@@ -14,6 +14,18 @@ if [ -n "$ROT" ] && [ "$ROT" != 0 ] && command -v wlr-randr >/dev/null 2>&1; the
   [ -n "$OUT" ] && wlr-randr --output "$OUT" --transform "$ROT"
 fi
 
+# A Raspberry Pi on a 4K TV: draw at 1080p (the TV makes it big). Four times fewer dots to draw is
+# the difference between smooth and slow. Settings → Screen → "Full resolution" keeps 4K.
+if grep -qa "Raspberry Pi" /proc/device-tree/model 2>/dev/null && [ "$(get "['screen']['resolution']")" != "native" ] && command -v wlr-randr >/dev/null 2>&1; then
+  wlr-randr 2>/dev/null | awk '
+    /^[^ ]/ { out = $1 }
+    /current/ && out != "" { split($1, wh, "x"); if (wh[1] + 0 > 1920) big[out] = 1 }
+    /^ +1920x1080 px/ && out != "" { hz = $3; sub(",", "", hz); if (hz + 0 <= 61 && hz + 0 > best[out] + 0) best[out] = hz }
+    END { for (o in big) if (o in best) print o, best[o] }' | while read -r OUT HZ; do
+    wlr-randr --output "$OUT" --mode "1920x1080@${HZ}Hz" 2>/dev/null || wlr-randr --output "$OUT" --mode 1920x1080 2>/dev/null
+  done
+fi
+
 # wait for the system helper (up to a minute: the first start on a slow card takes a while, and
 # Chromium showing "can't be reached" instead would stay that way)
 i=0
@@ -21,6 +33,12 @@ while [ $i -lt 300 ]; do
   curl -s -o /dev/null http://127.0.0.1:7070/healthz && break
   i=$((i + 1)); sleep 0.2
 done
+
+# where the screen is, for apps diced opens on top (Flathub apps, Moonlight, VLC): Wayland, and
+# X11 through Xwayland for the apps that only speak X11 (cage starts it when one connects)
+if [ -n "$XDG_RUNTIME_DIR" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
+  { echo "WAYLAND_DISPLAY=$WAYLAND_DISPLAY"; echo "DISPLAY=$DISPLAY"; } > "$XDG_RUNTIME_DIR/dice-display.tmp" && mv "$XDG_RUNTIME_DIR/dice-display.tmp" "$XDG_RUNTIME_DIR/dice-display"
+fi
 
 CHROME=$(command -v chromium || command -v chromium-browser)
 [ -z "$CHROME" ] && { echo "dice-session: Chromium isn't installed" >&2; exit 1; }
@@ -31,10 +49,17 @@ export BROWSER="$DICE/bin/dice-open"
 # Shield, DiceOS's ad blocker, works inside the desktop too (SereneTab's pages, Settings)
 SHIELD=""
 [ -f "$DICE/shield/manifest.json" ] && SHIELD="--load-extension=$DICE/shield"
+# Smooth: draw with the GPU (a Raspberry Pi's GPU is on Chromium's "maybe not" list, which left
+# everything to the CPU at a few frames a second), and never slow the desktop down when its
+# screen is off (DiceLink's doorbell, timers, music keep going)
+GPU="--ignore-gpu-blocklist --enable-gpu-rasterization"
+# (Settings → Screen can turn the GPU off, if a screen ever draws wrong with it)
+[ "$(get "['screen']['gpu']")" = "False" ] && GPU="--disable-gpu-rasterization"
+GPU="$GPU --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows"
 # shellcheck disable=SC2086
-exec "$CHROME" --kiosk --app=http://127.0.0.1:7070/ --ozone-platform=wayland $SHIELD \
+exec "$CHROME" --kiosk --app=http://127.0.0.1:7070/ --ozone-platform=wayland $SHIELD $GPU \
   --user-data-dir="$HOME/.config/dice/shell" --no-first-run --noerrdialogs --disable-infobars \
-  --disable-session-crashed-bubble --disable-features=Translate,MediaRouter,HardwareMediaKeyHandling,DisableLoadExtensionCommandLineSwitch --password-store=basic --enable-speech-dispatcher \
+  --disable-session-crashed-bubble --disable-features=Translate,MediaRouter,HardwareMediaKeyHandling,DisableLoadExtensionCommandLineSwitch,IntensiveWakeUpThrottling --password-store=basic --enable-speech-dispatcher \
   --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 --enable-features=OverlayScrollbar,WebRtcPipeWireCapturer \
   --touch-events=enabled --overscroll-history-navigation=0 \
   --auto-accept-this-tab-capture

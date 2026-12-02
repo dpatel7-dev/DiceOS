@@ -20,6 +20,9 @@ class BootTest(unittest.TestCase):
         self.ran = []
         boot.SETTINGS = os.path.join(self.tmp, 'etc', 'settings.json')
         boot.APPLIED = os.path.join(self.tmp, 'var', 'applied')
+        boot.WANTED = os.path.join(self.tmp, 'var', 'apps-wanted.json')
+        self.addCleanup(setattr, boot.want_apps, '__defaults__', boot.want_apps.__defaults__)
+        boot.want_apps.__defaults__ = (boot.WANTED,)
         boot.sh = lambda cmd, **kw: (self.ran.append((cmd, kw.get('input'))), (0, ''))[1]
         boot.user = lambda: 'dice'
         boot.wait_for_networkmanager = lambda seconds=40: True
@@ -169,9 +172,8 @@ class BootTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(home, 'Music')))
         self.assertFalse(os.path.lexists(os.path.join(home, 'Pictures', 'link')))
         self.assertTrue(any('Copied 2 of your files' in d and '5 left out' in d for d in done), done)
-        # apps: in the background, the good ids only
-        bg = [c for c, how in self.ran if how == 'background' and '--install-apps' in c]
-        self.assertEqual(bg[0][bg[0].index('--install-apps') + 1:], ['org.videolan.VLC', 'tv.kodi.Kodi'])
+        # apps: on diced's list (it installs them once it's online), the good ids only
+        self.assertEqual(json.load(open(boot.WANTED)), ['org.videolan.VLC', 'tv.kodi.Kodi'])
         saved = json.load(open(boot.SETTINGS))
         self.assertEqual(saved['layout']['dock'], ['files', 'browser'])
         self.assertEqual(saved['webapps'][0]['name'], 'Desmos')

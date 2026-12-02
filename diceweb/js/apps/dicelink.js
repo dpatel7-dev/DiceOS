@@ -101,6 +101,16 @@
       set.appendChild(r3);
       // waking it from far away
       const wake = card('Turning it on from far away');
+      // the doorbell, to try it: it rings here in a few seconds (ding-dong, and a note)
+      if (c.on) {
+        const bell = h('<div class="dl-row"><div><b>The doorbell</b><span>When your laptop rings it (<code>dicelink wake</code>, or <code>w</code> in dicelink), this PC wakes up from "Turn off" and says so. "Shut down completely" can only be woken by another Dice device at home, below.</span></div><button class="b small" data-nav data-key="dl:bell">Try it</button></div>');
+        bell.querySelector('button').onclick = async (e) => {
+          const b = e.currentTarget; b.disabled = true; b.textContent = 'Ringing…';
+          try { await LK.testBell(); } catch (er) { D.toast({ icon: 'link', c: '#ff4d5e', title: 'It didn\'t ring', text: er.message }); }
+          setTimeout(() => { b.disabled = false; b.textContent = 'Try it'; }, 6000);
+        };
+        wake.appendChild(bell);
+      }
       if (!real()) wake.appendChild(h('<p class="dl-sub">On DiceOS: a Dice PC in standby (off like a TV) wakes up by itself when your laptop connects. One that\'s really off is woken by another Dice device at home, like your Raspberry Pi.</p>'));
       else {
         const w = wakeInfo;

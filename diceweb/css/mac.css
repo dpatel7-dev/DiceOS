@@ -142,29 +142,29 @@
 
 /* ---------- sized to the screen: --k is set from the screen's size (js/menubar.js): about 0.7 on a small
    laptop or a TV at 720p, 1 on an ordinary monitor, a little over 1 on a big one ---------- */
-#desk.mac { --k: 1; }
-#desk.mac .mbar { left: calc(12px * var(--k)); right: calc(12px * var(--k)); top: calc(10px * var(--k)); height: calc(46px * var(--k)); gap: calc(10px * var(--k));
-  font-size: calc(.9rem * (.45 + var(--k) * .55)); }
-#desk.mac .mb-l, #desk.mac .mb-r { height: calc(46px * var(--k)); }
-#desk.mac .mbar button { height: calc(34px * var(--k)); padding: 0 calc(11px * var(--k)); gap: calc(7px * var(--k)); }
-#desk.mac .mbar .mb-die { width: calc(36px * var(--k)); height: calc(36px * var(--k)); padding: 0; border-radius: calc(12px * var(--k)); }
-#desk.mac .mbar .mb-die canvas, #desk.mac .mbar .mb-die svg { width: calc(24px * var(--k)) !important; height: calc(24px * var(--k)) !important; }
-#desk.mac .mbar .mb-app b { font-size: calc(1.18rem * (.4 + var(--k) * .6)); }
-#desk.mac .mb-r button { width: calc(36px * var(--k)); padding: 0; }
-#desk.mac .mb-r .mb-music { width: auto; padding: 0 calc(10px * var(--k)); }
-#desk.mac .mb-r .mb-clock { width: auto; padding: 0 calc(8px * var(--k)) 0 calc(10px * var(--k)); font-size: calc(1.08rem * (.4 + var(--k) * .6)); }
-#desk.mac .mbar .gl, #desk.mac .mbar .mb-r svg { transform: scale(calc(.55 + var(--k) * .45)); }
-#desk.mac .wins, #desk.mac .dwid { top: calc(56px * var(--k)); bottom: calc(92px * var(--k)); }
-#desk.mac .dicons { top: calc(70px * var(--k)); }
-#desk.mac .dshelf { height: calc(76px * var(--k)); bottom: calc(10px * var(--k)); border-radius: calc(26px * var(--k)); padding: 0 calc(10px * var(--k)); gap: calc(6px * var(--k)); }
-#desk.mac .pin, #desk.mac .task { width: calc(56px * var(--k)); height: calc(56px * var(--k)); border-radius: calc(15px * var(--k)); }
-#desk.mac .pin canvas, #desk.mac .task canvas { width: calc(50px * var(--k)) !important; height: calc(50px * var(--k)) !important; border-radius: calc(13px * var(--k)); }
-#desk.mac .dshelf .launch { width: calc(50px * var(--k)); height: calc(50px * var(--k)); border-radius: calc(15px * var(--k)); }
-#desk.mac .dsep { height: calc(46px * var(--k)); }
-#desk.mac .pin.open::after, #desk.mac .task::after { bottom: calc(-7px * var(--k)); }
+#desk.mac { --k: 1; --kb: var(--k); --kd: var(--k); --kw: min(1, var(--k)); }
+#desk.mac .mbar { left: calc(12px * var(--kb)); right: calc(12px * var(--kb)); top: calc(10px * var(--kb)); height: calc(46px * var(--kb)); gap: calc(10px * var(--kb));
+  font-size: calc(.9rem * (.45 + var(--kb) * .55)); }
+#desk.mac .mb-l, #desk.mac .mb-r { height: calc(46px * var(--kb)); }
+#desk.mac .mbar button { height: calc(34px * var(--kb)); padding: 0 calc(11px * var(--kb)); gap: calc(7px * var(--kb)); }
+#desk.mac .mbar .mb-die { width: calc(36px * var(--kb)); height: calc(36px * var(--kb)); padding: 0; border-radius: calc(12px * var(--kb)); }
+#desk.mac .mbar .mb-die canvas, #desk.mac .mbar .mb-die svg { width: calc(24px * var(--kb)) !important; height: calc(24px * var(--kb)) !important; }
+#desk.mac .mbar .mb-app b { font-size: calc(1.18rem * (.4 + var(--kb) * .6)); }
+#desk.mac .mb-r button { width: calc(36px * var(--kb)); padding: 0; }
+#desk.mac .mb-r .mb-music { width: auto; padding: 0 calc(10px * var(--kb)); }
+#desk.mac .mb-r .mb-clock { width: auto; padding: 0 calc(8px * var(--kb)) 0 calc(10px * var(--kb)); font-size: calc(1.08rem * (.4 + var(--kb) * .6)); }
+#desk.mac .mbar .gl, #desk.mac .mbar .mb-r svg { transform: scale(calc(.55 + var(--kb) * .45)); }
+#desk.mac .wins, #desk.mac .dwid { top: calc(56px * var(--kb)); bottom: calc(92px * var(--kd)); }
+#desk.mac .dicons { top: calc(70px * var(--kb)); }
+#desk.mac .dshelf { height: calc(76px * var(--kd)); bottom: calc(10px * var(--kd)); border-radius: calc(26px * var(--kd)); padding: 0 calc(10px * var(--kd)); gap: calc(6px * var(--kd)); }
+#desk.mac .pin, #desk.mac .task { width: calc(56px * var(--kd)); height: calc(56px * var(--kd)); border-radius: calc(15px * var(--kd)); }
+#desk.mac .pin canvas, #desk.mac .task canvas { width: calc(50px * var(--kd)) !important; height: calc(50px * var(--kd)) !important; border-radius: calc(13px * var(--kd)); }
+#desk.mac .dshelf .launch { width: calc(50px * var(--kd)); height: calc(50px * var(--kd)); border-radius: calc(15px * var(--kd)); }
+#desk.mac .dsep { height: calc(46px * var(--kd)); }
+#desk.mac .pin.open::after, #desk.mac .task::after { bottom: calc(-7px * var(--kd)); }
 #desk.mac .win > header { height: calc(46px * (.6 + var(--k) * .4)); }
 #desk.mac .win > header .wt { font-size: calc(1.08rem * (.5 + var(--k) * .5)); }
-.desk-mac.desk-on #qam { top: calc(64px * var(--k)); }
+.desk-mac.desk-on #qam { top: calc(64px * var(--kb)); }
 #desk .mbar .mb-shield .mb-sh { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
 #desk .mbar .mb-shield:hover .mb-sh.on { filter: drop-shadow(0 0 6px rgba(67, 214, 189, .7)) drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
 
@@ -217,8 +217,8 @@
 .dm-pw { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; }
 .dm-pw:last-child:hover { background: #ff4d5e; color: #fff; }
 #desk .dshelf .launch[data-die] { display: grid; place-items: center; background: none; }
-#desk .dshelf .launch[data-die] .dm-die { width: calc(34px * var(--k, 1)) !important; height: calc(34px * var(--k, 1)) !important; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .25)); }
+#desk .dshelf .launch[data-die] .dm-die { width: calc(34px * var(--kd, 1)) !important; height: calc(34px * var(--kd, 1)) !important; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .25)); }
 #desk .dshelf .launch[data-die]:hover .dm-die, #desk .dshelf .launch.open .dm-die { transform: rotate(-8deg); transition: transform .2s var(--spring); }
-#desk .mbar .mb-die .dm-die { width: calc(24px * var(--k, 1)) !important; height: calc(24px * var(--k, 1)) !important; }
+#desk .mbar .mb-die .dm-die { width: calc(24px * var(--kb, 1)) !important; height: calc(24px * var(--kb, 1)) !important; }
 @media (max-width: 640px) { .dm-grid { grid-template-columns: repeat(4, 1fr); } .dm-list, .dm-recent { grid-template-columns: 1fr; } .dm-pill span { display: none; } }
-#desk.mac .dw { transform: scale(min(1, var(--k))); transform-origin: 0 0; }
+#desk.mac .dw { transform: scale(var(--kw)); transform-origin: 0 0; }

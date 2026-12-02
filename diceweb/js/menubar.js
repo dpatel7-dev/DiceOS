@@ -199,12 +199,25 @@
   // sized to the screen: the bar and the dock shrink on a small screen (a laptop, a TV at 720p, a Pi's
   // little touch screen) and grow a little on a big one. It goes by the shorter way round, so a very wide
   // monitor doesn't make them huge.
+  // On top of that, Settings → Desktop makes the bar, the dock and the widgets each bigger or smaller
+  // (100% is the size it was made at: a 13-inch MacBook Air's look, on any screen).
+  MB.SIZES = [0.7, 2];
+  MB.size = (part) => { const z = D.state.sizes && +D.state.sizes[part]; return z >= MB.SIZES[0] && z <= MB.SIZES[1] ? z : 1; };
+  MB.setSize = function (part, z) {
+    const s = Object.assign({}, D.state.sizes || {});
+    s[part] = Math.round(Math.max(MB.SIZES[0], Math.min(MB.SIZES[1], z)) * 100) / 100;
+    if (s[part] === 1) delete s[part];
+    D.set('sizes', s);
+    MB.scale();
+    if (Desk.on) { Desk.wins.forEach((w) => { if (w.max || w.snap) w.place(); }); D.emit('dock'); }
+  };
   MB.scale = function () {
     const k = Math.max(0.66, Math.min(1.18, Math.min(innerWidth / 1640, innerHeight / 980)));
     MB.k = Math.round(k * 100) / 100;
-    MB.TOP = Math.round(56 * MB.k); MB.DOCK = Math.round(92 * MB.k);
+    const kb = Math.round(MB.k * MB.size('bar') * 100) / 100, kd = Math.round(MB.k * MB.size('dock') * 100) / 100, kw = Math.round(Math.min(1, MB.k) * MB.size('widgets') * 100) / 100;
+    MB.TOP = Math.round(56 * kb); MB.DOCK = Math.round(92 * kd);
     const desk = D.$('#desk');
-    if (desk) desk.style.setProperty('--k', MB.k);
+    if (desk) { desk.style.setProperty('--k', MB.k); desk.style.setProperty('--kb', kb); desk.style.setProperty('--kd', kd); desk.style.setProperty('--kw', kw); }
     document.documentElement.style.setProperty('--desk-k', MB.k);
   };
   MB.scale();

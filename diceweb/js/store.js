@@ -63,9 +63,9 @@
       return;
     }
     if (!D.sys) return;
+    D.toast({ icon: 'store', c: '#2bc4b2', title: 'Opening ' + a.name, text: 'Press Home on the remote (or Super + Esc) to come back to DiceOS.' });
     D.sys.post('/api/apps', { action: 'open', id: a.app }).then((r) => {
-      if (r && r.ok) D.toast({ icon: 'store', c: '#2bc4b2', title: 'Opening ' + a.name, text: 'Press Home on the remote (or Super + Esc) to come back to DiceOS.' });
-      else D.toast({ icon: 'store', c: '#96969f', title: 'Couldn\'t open ' + a.name, text: (r && r.error) || '' });
+      if (!r || !r.ok) D.toast({ icon: 'store', c: '#ff4d5e', title: 'Couldn\'t open ' + a.name, text: (r && r.error) || 'DiceOS\'s helper didn\'t answer.' });
     });
   };
   M.addWeb = function (name, url) {

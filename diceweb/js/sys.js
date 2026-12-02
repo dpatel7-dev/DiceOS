@@ -12,6 +12,7 @@
   const json = (r) => (r.headers.get('content-type') || '').includes('json') ? r.json() : r;
   const call = (method, path, body, raw) => fetch(path, { method, headers: Object.assign({ 'X-Dice': info.token }, raw ? {} : { 'Content-Type': 'application/json' }), body: raw ? body : body === undefined ? undefined : JSON.stringify(body) })
     .then(json).catch(() => ({ ok: false, error: 'DiceOS\'s helper isn\'t answering. Try again in a moment.' }));
+  const pops = [];
   const Sys = D.sys = {
     info, settings: info.settings || {}, status: null,
     get: (p) => call('GET', p),
@@ -25,6 +26,24 @@
       else D.toast({ icon: 'link', c: '#96969f', title: 'Couldn\'t open it', text: r.error || '' });
       return r;
     }),
+    // A website in a window of its own, on top of the desktop. The desktop's own Chromium opens it, so it's
+    // there straight away (no second browser to start up), and keeps hold of it, so Home on the remote or
+    // Super + Esc closes it. (The site can't reach back into the desktop: its opener is taken away.)
+    popup: (url, name) => {
+      let w = null;
+      try { w = window.open('about:blank', '_blank', 'popup'); } catch (e) { w = null; }
+      if (!w) return Sys.open(url, { app: true, name }); // (no click to go with it: the old way)
+      try { w.opener = null; } catch (e) { /* fine */ }
+      w.location.href = url;
+      pops.push(w);
+      D.toast({ icon: 'link', c: '#7c9cff', title: name ? 'Opening ' + name : 'Opening in a window', text: 'Super + Esc, or Home on the remote, comes back to ' + D.brand + '.' });
+      return Promise.resolve({ ok: true });
+    },
+    hasPopup: () => pops.some((w) => w && !w.closed),
+    closePopup: () => {
+      while (pops.length) { const w = pops.pop(); if (w && !w.closed) { try { w.close(); } catch (e) { /* gone */ } window.focus(); return true; } }
+      return false;
+    },
     saveSettings: (s) => { Object.assign(Sys.settings, s); return call('POST', '/api/settings', s); },
     power: (action) => {
       if (action === 'standby') return Promise.resolve(D.standby());

@@ -353,8 +353,11 @@
     // a window filling the screen hides the world: it rests (the last picture stays for the glass to blur).
     // While you type or drag, it moves gently (6 times a second), so what you're doing gets the computer's attention.
     const covered = Desk.wins.some((w) => w.max && !w.min && w.ws === Desk.ws);
-    const rate = covered && Desk.last ? 0 : D.busy && D.busy() ? 6 : Math.min(fps, D.state.looks === 'traced' ? 30 : 20);
-    if (!rate || now - Desk.last < 1000 / rate) { for (const w of Desk.wins) if (!w.min && w.inst.frame) w.inst.frame(now); return; }
+    // (Smooth: the world moves more slowly, and stands still while you type, so every key and every
+    // movement of the pointer gets the computer's whole attention)
+    const lite = document.documentElement.classList.contains('lite');
+    const rate = covered && Desk.last ? 0 : D.busy && D.busy() ? (lite ? 0 : 6) : Math.min(fps, lite ? 10 : D.state.looks === 'traced' ? 30 : 20);
+    if (!rate || now - Desk.last < 1000 / rate) { if (!Desk.last && rate === 0 && !covered) { Desk.last = now; Desk.world.draw(wg, now / 1000, D.reduced()); } for (const w of Desk.wins) if (!w.min && w.inst.frame) w.inst.frame(now); return; }
     Desk.last = now;
     Desk.world.draw(wg, now / 1000, D.reduced());
     for (const w of Desk.wins) if (!w.min && w.inst.frame) w.inst.frame(now);

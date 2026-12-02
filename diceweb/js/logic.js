@@ -752,9 +752,15 @@
   const OWN_WINDOW = ['google.com', 'youtube.com', 'duckduckgo.com', 'bing.com', 'brave.com', 'github.com', 'gitlab.com', 'x.com', 'twitter.com', 'facebook.com', 'instagram.com',
     'reddit.com', 'amazon.com', 'netflix.com', 'linkedin.com', 'microsoft.com', 'live.com', 'office.com', 'apple.com', 'icloud.com', 'stackoverflow.com', 'discord.com', 'twitch.tv',
     'spotify.com', 'chatgpt.com', 'openai.com', 'claude.ai', 'anthropic.com', 'tiktok.com', 'pinterest.com', 'khanacademy.org', 'quizlet.com', 'instructure.com', 'schoology.com', 'zoom.us', 'paypal.com'];
+  // On DiceOS, Shield lets SereneTab show nearly every site inside its tabs. These still get a window of
+  // their own: signing in (an account only sticks in a page of its own), and films and music with their
+  // copy protection.
+  const NEEDS_WINDOW = ['accounts.google.com', 'login.microsoftonline.com', 'login.live.com', 'appleid.apple.com', 'idmsa.apple.com', 'auth0.com', 'okta.com',
+    'netflix.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'max.com', 'primevideo.com', 'peacocktv.com', 'paramountplus.com', 'tv.apple.com', 'music.apple.com', 'paypal.com'];
   const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
-  // how to show an address: 'frame' (inside SereneTab) or 'window' (its own window), and the address to use
-  function howToShow(url, here) {
+  // how to show an address: 'frame' (inside SereneTab) or 'window' (its own window), and the address to use.
+  // everywhere: Shield is taking off the headers that keep sites out of other pages (DiceOS's desktop)
+  function howToShow(url, here, everywhere) {
     let u;
     try { u = new URL(url); } catch (e) { return { how: 'window', url }; }
     if (!/^https?:$/.test(u.protocol)) return { how: 'window', url };
@@ -766,7 +772,9 @@
     try { base = here ? new URL(here) : null; } catch (e) { base = null; }
     if (base && base.origin === u.origin) return { how: 'frame', url: u.href };
     if (base && base.protocol === 'https:' && u.protocol === 'http:') return { how: 'window', url: u.href }; // a secure page can't show an insecure one
-    if (OWN_WINDOW.some((d) => h === d || h.endsWith('.' + d))) return { how: 'window', url: u.href };
+    const listed = (list) => list.some((d) => h === d || h.endsWith('.' + d));
+    if (everywhere) return { how: listed(NEEDS_WINDOW) ? 'window' : 'frame', url: u.href };
+    if (listed(OWN_WINDOW)) return { how: 'window', url: u.href };
     return { how: 'frame', url: u.href };
   }
   // ---- SereneTab: history and suggestions -------------------------------------------

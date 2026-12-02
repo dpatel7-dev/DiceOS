@@ -111,6 +111,7 @@
       { label: 'Overview', icon: 'desktop', key: 'Super', run: () => P.overview() },
       { label: 'Search', icon: 'search', key: 'Ctrl Space', run: () => P.bar() },
       { label: 'Night light', icon: 'warm', on: D.tools.warmOn(), run: () => D.tools.setWarm(D.tools.warmOn() ? 'off' : 'on') },
+      { label: 'Sizes of the bar, dock and widgets…', icon: 'desktop', run: () => Desk.open('settings', { arg: 'desk' }) },
       { label: 'Settings', icon: 'gear', run: () => Desk.open('settings') },
     ]);
   }

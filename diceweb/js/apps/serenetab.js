@@ -10,10 +10,11 @@
 // shortcuts, "Jump back in" (tabs you closed and places you've been), "Later"
 // (pages you saved to read), what's due today from Axiom, and a note.
 //
-// Pages open inside SereneTab when the site allows it. Big sites that refuse to
-// be shown inside another page open in their own window instead: on DiceOS a
-// SereneTab window (Chromium with this new tab page and Shield), or a new tab
-// in your browser. Also here: Deuce's answers in a tab ("?" or a question in the
+// Pages open inside SereneTab. On DiceOS, Shield takes off the headers that keep
+// sites out of other pages (in the desktop's tab only), so nearly every site shows
+// in a tab here; signing in, and films and music, get a window of their own from
+// the desktop's own Chromium (instant, and Super + Esc closes it). On the web, big
+// sites that refuse to be shown inside another page open in a new browser tab. Also here: Deuce's answers in a tab ("?" or a question in the
 // address bar), pinned and private tabs, split view, zoom and History.
 // D.browse(url) opens any address here: on DiceOS, links from every app come this way.
 (function () {
@@ -185,7 +186,9 @@
     let tabs = [], cur = null, seq = 0, sky = null, skyAt = 0, wxCity = null, wxHere = null, dead = false, split = null, railShut = false;
     const closed = []; // tabs you closed, newest last, so Ctrl+Shift+T can bring them back
     const offs = [];
-    const openOutside = (url) => (D.sys ? D.sys.open(url) : window.open(url, '_blank', 'noopener'));
+    // (on DiceOS: a window from the desktop's own Chromium, there straight away; an emulated DiceOS and
+    // the web: a new tab)
+    const openOutside = (url) => (D.sys && !D.sys.info.emulated ? D.sys.popup(url, host(url)) : D.sys ? D.sys.open(url) : window.open(url, '_blank', 'noopener'));
     const entry = (t) => (t && t.hist[t.at]) || { how: 'ntp', url: '' };
     const isWeb = (e) => /^https?:/.test((e && e.url) || '');
     // the tabs, kept for next time (private tabs aren't; pinned ones remember they're pinned)
@@ -405,7 +408,7 @@
       if (url === 'serene:history') { push({ url, how: 'history', title: 'History' }); show(t); return; }
       const q = askOf(url);
       if (q !== null) { push({ url, how: 'ask', title: q, thread: [] }); show(t); return; }
-      const how = L.howToShow(url, location.href);
+      const how = L.howToShow(url, location.href, !!(D.shield && D.shield.frames));
       if (solo) { location.href = url; return; } // a SereneTab window's new tab page: the window itself goes there
       push({ url, how: how.how, show: how.url, video: !!how.video, title: opts.title || host(url) });
       if (!S.noHistory && !t.priv) S.history = L.remember(S.history, { url, title: opts.title || host(url), at: Date.now(), search: !!opts.search }, 300);
@@ -440,16 +443,18 @@
         };
         t.el.appendChild(f);
         if (!sameOrigin && !e.video) {
-          const hint = h('<div class="st-hint"><span>Blank or an error? Some sites won\'t show inside another page.</span><button class="st-pill small" data-nav data-key="st:own">' + icon('out') + 'Open in its own window</button><button class="st-ic small" data-nav data-key="st:hintx" aria-label="Hide this">' + icon('close') + '</button></div>');
+          const words = D.shield && D.shield.frames ? 'Need to sign in here? Your account only sticks in a window of its own.' : 'Blank or an error? Some sites won\'t show inside another page.';
+          const hint = h('<div class="st-hint"><span>' + words + '</span><button class="st-pill small" data-nav data-key="st:own">' + icon('out') + 'Open in its own window</button><button class="st-ic small" data-nav data-key="st:hintx" aria-label="Hide this">' + icon('close') + '</button></div>');
           hint.querySelector('[data-key="st:own"]').onclick = () => openOutside(e.url);
           hint.querySelector('[data-key="st:hintx"]').onclick = () => hint.remove();
           setTimeout(() => hint.classList.add('quiet'), 9000); // it fades back once you've seen it
           t.el.appendChild(hint);
         }
       } else {
-        const where = D.sys ? 'It opened in Chromium, on top of ' + D.brand + '. Close that window (×) to come back.' : 'It opened in a new tab of your browser.';
+        const where = D.sys ? 'It\'s in a window on top of ' + D.brand + ': Super + Esc, or Home on the remote, comes back here.' : 'It opened in a new tab of your browser.';
+        const why = D.shield && D.shield.frames ? 'Signing in, films and music work best in a page of their own. ' : 'This site doesn\'t let other pages show it inside them. ';
         t.el.innerHTML = '<div class="st-away st-wash"><div class="st-awaycard">' + mono(colourOf(e.url), esc(letter(e.url)), 'big') +
-          '<h2>' + esc(host(e.url) || e.url) + ' opens in its own window</h2><p>This site doesn\'t let other pages show it inside them. ' + (opts && opts.user ? where : 'Open it when you\'re ready.') + '</p>' +
+          '<h2>' + esc(host(e.url) || e.url) + ' opens in its own window</h2><p>' + why + (opts && opts.user ? where : 'Open it when you\'re ready.') + '</p>' +
           '<button class="st-pill go" data-nav data-key="st:again">' + icon('out') + (opts && opts.user ? 'Open it again' : 'Open it') + '</button></div></div>';
         t.el.querySelector('[data-key="st:again"]').onclick = () => openOutside(e.url);
         if (opts && opts.user) openOutside(e.url);

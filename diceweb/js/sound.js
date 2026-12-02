@@ -98,6 +98,8 @@
         // Deuce's orb, when it starts listening
         case 'listen': tone(NOTE(76), 0.12, 'sine', 0.05); tone(NOTE(83), 0.2, 'sine', 0.045, 0.07); break;
         case 'type': noise(0.02, 0.025, 3500, 0, 'highpass'); break;
+        // DiceLink's doorbell: ding-dong
+        case 'doorbell': tone(NOTE(76), 0.9, 'sine', 0.07); tone(NOTE(88), 0.5, 'sine', 0.018); tone(NOTE(72), 1.3, 'sine', 0.07, 0.42); tone(NOTE(84), 0.8, 'sine', 0.016, 0.42); break;
       }
     } catch (e) { /* ignore */ }
   };

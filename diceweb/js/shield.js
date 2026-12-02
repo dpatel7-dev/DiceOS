@@ -19,7 +19,7 @@
   const waiting = new Map();
   addEventListener('message', (e) => {
     if (e.source !== window || e.origin !== location.origin || !e.data) return;
-    if (e.data.dice === 'shield-here' && !SH.here) { SH.here = true; D.emit('shield'); }
+    if (e.data.dice === 'shield-here' && !SH.here) { SH.here = true; D.emit('shield'); framesOn(); }
     if (e.data.dice === 'shield-re') { const w = waiting.get(e.data.id); if (w) { waiting.delete(e.data.id); w(e.data.data); } }
   });
   // the emulator has a pretend one, so you can see how it looks
@@ -44,6 +44,14 @@
       setTimeout(() => { if (waiting.has(id)) { waiting.delete(id); res(null); } }, 1500);
     });
   };
+  // On DiceOS: Shield takes off the headers that keep sites out of other pages, in this tab only, so
+  // SereneTab shows them in its own tabs instead of starting a slow second browser (js/logic.js howToShow)
+  SH.frames = false;
+  function framesOn() {
+    if (!D.sys || emu() || SH.framesAsked) return;
+    SH.framesAsked = true;
+    SH.ask({ cmd: 'frames', on: true }).then((r) => { SH.frames = !!(r && r.frames); if (!SH.frames) SH.framesAsked = false; D.emit('shield'); });
+  }
   SH.get = (site) => SH.ask({ cmd: 'get', site: site || '' });
   SH.set = (o) => SH.ask(Object.assign({ cmd: 'set' }, o));
   SH.pause = (site) => SH.ask({ cmd: 'pause', site });

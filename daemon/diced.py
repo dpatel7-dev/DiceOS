@@ -33,6 +33,7 @@ import struct
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -124,6 +125,15 @@ def user_env(user):
             if name.startswith('wayland-') and not name.endswith('.lock'):
                 env['WAYLAND_DISPLAY'] = name
                 break
+        # where the desktop's screen is, as dice-session wrote it from inside cage: Wayland, and X11
+        # (Xwayland) for the apps that only speak X11 (lots of Flathub's games, Steam, older apps)
+        for line in read(os.path.join(run_dir, 'dice-display')).splitlines():
+            k, _, v = line.partition('=')
+            if k in ('WAYLAND_DISPLAY', 'DISPLAY') and re.fullmatch(r'[A-Za-z0-9:._-]{1,40}', v):
+                env[k] = v
+        if 'DISPLAY' not in env and os.path.exists('/tmp/.X11-unix/X0'):
+            env['DISPLAY'] = ':0'
+        env['XDG_SESSION_TYPE'] = 'wayland'
     return env
 
 
@@ -1063,10 +1073,12 @@ def write_open_token(user, path='/run/dice/open-token'):
 class Apps:
     FLATHUB = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
 
-    def __init__(self, push=None, root='/var/lib/flatpak'):
+    def __init__(self, push=None, root='/var/lib/flatpak', wanted='/var/lib/dice/apps-wanted.json'):
         self.push = push or (lambda ev: None)
         self.root = root
+        self.wanted = wanted
         self.lock = threading.Lock()
+        self.parse_lock = threading.Lock()
         self.jobs = {}
         self.running = []
         self.cache = (None, [])
@@ -1096,10 +1108,14 @@ class Apps:
             return []
         stamp = (path, os.path.getmtime(path))
         if self.cache[0] != stamp:
-            try:
-                self.cache = (stamp, parse_appstream(path))
-            except Exception:  # a half-written list: try again next time
-                return self.cache[1]
+            # (reading Flathub's list takes a Raspberry Pi a while: once, not once for every request
+            # that comes in meanwhile, which used to pile up and slow everything down)
+            with self.parse_lock:
+                if self.cache[0] != stamp:
+                    try:
+                        self.cache = (stamp, parse_appstream(path))
+                    except Exception:  # a half-written list: try again next time
+                        return self.cache[1]
         return self.cache[1]
 
     def search(self, q='', cat='', limit=60):
@@ -1187,33 +1203,124 @@ class Apps:
         if not self.has_flatpak():
             cmds += [['apt-get', 'update'], ['apt-get', 'install', '-y', 'flatpak', 'xwayland']]
         cmds += [['flatpak', 'remote-add', '--system', '--if-not-exists', 'flathub', self.FLATHUB], ['flatpak', 'update', '--system', '--appstream', '-y', 'flathub']]
-        return self.job('setup', 'Getting apps ready', cmds)
+        return self.job('setup', 'Getting apps ready', cmds, timeout=3600)
 
     def install(self, app_id):
         if not APP_ID.match(app_id or ''):
             return {'state': 'failed', 'error': 'That isn\'t an app.'}
-        return self.job(app_id, 'Installing', [['flatpak', 'install', '--system', '-y', '--noninteractive', 'flathub', app_id]])
+        return self.job(app_id, 'Installing', [['flatpak', 'install', '--system', '-y', '--noninteractive', 'flathub', app_id]], timeout=4 * 3600)
 
     def remove(self, app_id):
         if not APP_ID.match(app_id or ''):
             return {'state': 'failed', 'error': 'That isn\'t an app.'}
         return self.job(app_id, 'Removing', [['flatpak', 'uninstall', '--system', '-y', '--noninteractive', app_id]])
 
+    # -- the apps picked on the website before DiceOS was set up (dice-boot writes the list) ------------
+    # They install here, in diced, which keeps running: the start-up service that read them stops when it's
+    # done, and took any installing it had started down with it. The Store shows them as they go.
+    def want(self, ids):
+        ids = [a for a in ids if APP_ID.match(a or '')]
+        try:
+            have = json.loads(read(self.wanted) or '[]')
+        except ValueError:
+            have = []
+        out = [a for a in have if isinstance(a, str)] + [a for a in ids if a not in have]
+        os.makedirs(os.path.dirname(self.wanted), exist_ok=True)
+        with open(self.wanted + '.tmp', 'w') as f:
+            json.dump(out[:40], f)
+        os.replace(self.wanted + '.tmp', self.wanted)
+        return out
+
+    def wait_job(self, key, poll=2.0):
+        while True:
+            with self.lock:
+                j = dict(self.jobs.get(key) or {'state': 'done'})
+            if j['state'] != 'working':
+                return j
+            time.sleep(poll)
+
+    @staticmethod
+    def online(host='dl.flathub.org'):
+        try:
+            socket.create_connection((host, 443), timeout=8).close()
+            return True
+        except OSError:
+            return False
+
+    def install_wanted(self):
+        """One go at the list: True when there's nothing left to do."""
+        try:
+            ids = [a for a in json.loads(read(self.wanted) or '[]') if isinstance(a, str) and APP_ID.match(a)]
+        except ValueError:
+            ids = []
+        if not ids:
+            return True
+        if not self.online():
+            return False
+        if not (self.has_flatpak() and self.has_flathub() and self.catalog()):
+            if self.wait_job(self.setup()['key'])['state'] != 'done':
+                return False
+        have = {a['id'] for a in self.installed(fresh=True)}
+        tries = getattr(self, 'tries', {})
+        self.tries = tries
+        for a in ids:
+            if a not in have:
+                if self.wait_job(self.install(a)['key'])['state'] != 'done':
+                    tries[a] = tries.get(a, 0) + 1
+                    if tries[a] < 3:  # (Flathub may not have it for this computer: Steam on a Pi)
+                        continue
+            left = [x for x in json.loads(read(self.wanted) or '[]') if x != a]
+            with open(self.wanted + '.tmp', 'w') as f:
+                json.dump(left, f)
+            os.replace(self.wanted + '.tmp', self.wanted)
+        return not json.loads(read(self.wanted) or '[]')
+
+    def keep_installing(self):
+        """In the background, for as long as diced runs: picks the list up whenever there is one."""
+        def loop():
+            while True:
+                try:
+                    if os.path.exists(self.wanted) and not self.install_wanted():
+                        time.sleep(60)
+                        continue
+                except Exception:  # never take diced down over this
+                    time.sleep(120)
+                time.sleep(20)
+        threading.Thread(target=loop, daemon=True).start()
+
     def update_all(self):
-        return self.job('update', 'Updating apps', [['flatpak', 'update', '--system', '-y', '--noninteractive']])
+        return self.job('update', 'Updating apps', [['flatpak', 'update', '--system', '-y', '--noninteractive']], timeout=4 * 3600)
 
     # -- opening, and closing what's on top -------------------------------------------------------------
-    def launch(self, args, name, kind, key):
+    def launch(self, args, name, kind, key, watch=0.0):
+        """Open something on top of Dice. watch: seconds to see whether it stops straight away (and say
+        why, from the last thing it printed), instead of a cheerful "Opening…" and then nothing."""
         user = desktop_user()
         env = user_env(user) if user != 'root' else dict(os.environ)
+        log = None
         try:
+            if watch:
+                log = tempfile.TemporaryFile()
             p = subprocess.Popen(args, env=env, preexec_fn=demote(user) if user != 'root' else None, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                                 stdout=log or subprocess.DEVNULL, stderr=log or subprocess.DEVNULL, start_new_session=True)
         except OSError as e:
             return {'ok': False, 'error': str(e)}
         with self.lock:
             self.running = [r for r in self.running if r['proc'].poll() is None]
             self.running.append({'key': key, 'name': name, 'kind': kind, 'proc': p, 'at': time.time()})
+        if watch:
+            try:
+                code = p.wait(timeout=watch)
+            except subprocess.TimeoutExpired:
+                code = None
+            said = ''
+            if log:
+                log.seek(0)
+                lines = [l.strip() for l in log.read(256 * 1024).decode('utf-8', 'replace').splitlines() if l.strip()]
+                log.close()
+                said = next((l for l in reversed(lines) if re.search(r'error|cannot|can\'t|failed|not found|unable', l, re.I)), lines[-1] if lines else '')
+            if code:
+                return {'ok': False, 'error': '%s stopped straight away%s' % (name, (': ' + re.sub(r'^(error|warning):\s*', '', said, flags=re.I)[:240]) if said else '.')}
         return {'ok': True}
 
     def open(self, app_id):
@@ -1222,7 +1329,7 @@ class Apps:
         app = next((a for a in self.installed() if a['id'] == app_id), None)
         if not app:
             return {'ok': False, 'error': 'That app isn\'t installed.'}
-        return self.launch(['flatpak', 'run', app_id], app['name'], 'app', app_id)
+        return self.launch(['flatpak', 'run', app_id], app['name'], 'app', app_id, watch=2.5)
 
     def front(self):
         with self.lock:
@@ -1449,6 +1556,7 @@ class System:
         self.brain = Brain(settings_path)
         self.link = LinkHost()
         self.standby_on = False
+        self.doorbell = Doorbell(lambda: self.standby_on, lambda: self.power('wake'), lambda mac: self.link.wake(mac), self.remote.push)
 
     # -- status --
     def status(self):
@@ -2283,7 +2391,8 @@ class PowerKeys:
                 self.push({'a': a, 'down': value == 1, 'key': 'remote'})
                 continue
             if self.home and value == 1 and code == KEY_ESC and self.meta:
-                self.home()
+                if not self.home():  # nothing of diced's on top: maybe a website's window from the desktop
+                    self.push({'closepop': True})
                 continue
             if code in POWER_KEYS and value == 1:
                 now = time.monotonic()
@@ -2899,6 +3008,92 @@ class LinkInput:
                     pass
                 os.close(fd)
         self.mouse = self.keys = None
+
+
+class Doorbell:
+    """DiceLink's doorbell, listened for by diced itself. The desktop's page listens too, but Chromium
+    can slow a page right down while the screen is off, and "off like a TV" is exactly when the
+    doorbell matters. The page tells diced which mailbox is this PC's (only its address, never the
+    pairing code) and which PCs this device helps wake (their mailbox and network card)."""
+    MAILBOX = re.compile(r'^[0-9a-f]{32}$')
+
+    def __init__(self, asleep, wake, wol, push):
+        self.asleep, self.wake, self.wol, self.push = asleep, wake, wol, push
+        self.host, self.helps, self.hid, self.hub = '', [], '', 'https://djp7.pythonanywhere.com'
+        self.lock = threading.Lock()
+        self.thread = None
+        self.next_host = 0.0
+        self.next_help = 0.0
+
+    def set(self, b):
+        host = str(b.get('host') or '')
+        hub = str(b.get('hub') or self.hub).rstrip('/')
+        u = urllib.parse.urlsplit(hub)
+        local = u.scheme == 'http' and u.hostname in ('127.0.0.1', 'localhost')  # (a copy of the website, for trying things out)
+        if (host and not self.MAILBOX.match(host)) or not (u.scheme == 'https' or local) or not u.hostname or u.path or u.query:
+            return {'ok': False, 'error': 'That doesn\'t look like DiceLink.'}
+        helps = []
+        for h in (b.get('helpers') or [])[:8]:
+            if isinstance(h, dict) and self.MAILBOX.match(str(h.get('id') or '')) and re.fullmatch(r'([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}', str(h.get('mac') or '')):
+                old = next((x for x in self.helps if x['id'] == h['id']), None)
+                helps.append({'id': h['id'], 'mac': h['mac'], 'name': str(h.get('name') or 'a PC')[:40], 'last': old['last'] if old else None})
+        hid = str(b.get('hid') or '')
+        if helps and not re.fullmatch(r'[A-Za-z0-9_-]{4,24}', hid):
+            return {'ok': False, 'error': 'That doesn\'t look like DiceLink.'}
+        with self.lock:
+            self.host, self.helps, self.hid, self.hub = host, helps, hid, hub
+            self.next_host = self.next_help = 0.0
+            if (host or helps) and not (self.thread and self.thread.is_alive()):
+                self.thread = threading.Thread(target=self.loop, daemon=True)
+                self.thread.start()
+        return {'ok': True}
+
+    def get(self, path):
+        req = urllib.request.Request(self.hub + path, headers={'User-Agent': 'DiceOS/' + VERSION, 'Accept': 'application/json'})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read(64 * 1024))
+
+    def check(self, now=None):
+        """One look at the doorbells; returns what it did (for the tests)."""
+        now = now or time.time()
+        did = []
+        with self.lock:
+            host, helps, hid = self.host, list(self.helps), self.hid
+        # this PC's own doorbell, while it's "off" like a TV (the page handles it while it's on)
+        if host and self.asleep() and now >= self.next_host:
+            self.next_host = now + 6
+            try:
+                st = self.get('/dice/link/%s/state' % host)
+                if st.get('wake'):
+                    self.wake()
+                    self.push({'link': {'t': 'rang', 'at': int(st.get('at') or 0)}})
+                    did.append('rang')
+            except (OSError, ValueError, urllib.error.URLError):
+                pass
+        # PCs this device helps wake: one that's really off gets a Wake-on-LAN packet
+        if helps and now >= self.next_help:
+            self.next_help = now + 10
+            for h in helps:
+                try:
+                    r = self.get('/dice/link/%s/wake?helper=%s' % (h['id'], hid))
+                except (OSError, ValueError, urllib.error.URLError):
+                    continue
+                at = int(r.get('at') or 0)
+                if r.get('wake') and at and at != h['last'] and not (r.get('on') and not r.get('asleep')):
+                    h['last'] = at
+                    self.wol(h['mac'])
+                    self.push({'link': {'t': 'woke', 'mac': h['mac'], 'name': h['name'], 'at': at}})
+                    did.append('woke:' + h['mac'])
+        return did
+
+    def loop(self):
+        while True:
+            with self.lock:
+                if not self.host and not self.helps:
+                    self.thread = None
+                    return
+            self.check()
+            time.sleep(2)
 
 
 class LinkHost:
@@ -3528,6 +3723,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, sysm.link.wol_on())
             if act == 'wake':
                 return self.send(200, sysm.link.wake(str(b.get('mac') or ''), b.get('ip')))
+            if act == 'doorbell':
+                return self.send(200, sysm.doorbell.set(b))
             return self.fail(400, 'Unknown action.')
         if path == '/api/update':
             return self.send(200, sysm.update())
@@ -3674,7 +3871,9 @@ WEB_TYPES = ('x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', 'ap
 # (and DiceLink: the desktop can show itself to your laptop without someone at the PC pressing a button)
 CHROMIUM_POLICY = {'NewTabPageLocation': 'http://127.0.0.1:7070/?serene=1', 'HomepageLocation': 'http://127.0.0.1:7070/?serene=1', 'ShowHomeButton': True,
                    'ScreenCaptureWithoutGestureAllowedForOrigins': ['http://127.0.0.1:7070'], 'TabCaptureAllowedByOrigins': ['http://127.0.0.1:7070'],
-                   'DefaultBrowserSettingEnabled': False, 'PromotionalTabsEnabled': False, 'MetricsReportingEnabled': False}
+                   'DefaultBrowserSettingEnabled': False, 'PromotionalTabsEnabled': False, 'MetricsReportingEnabled': False,
+                   # (SereneTab's windows for signing in, films and music come from the desktop itself)
+                   'PopupsAllowedForUrls': ['http://127.0.0.1:7070']}
 
 
 def with_defaults(text):
@@ -3822,6 +4021,7 @@ def main(argv=None):
         srv.system.shield.start()
         threading.Thread(target=ensure_splash, args=(a.settings,), daemon=True).start()
         threading.Thread(target=srv.system.brain.warm, daemon=True).start()
+        srv.system.apps.keep_installing()  # the apps picked on the website, once it's online
     print('diced %s: the DiceOS desktop is at http://127.0.0.1:%d/' % (VERSION, a.port), flush=True)
     try:
         srv.serve_forever()

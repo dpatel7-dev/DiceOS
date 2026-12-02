@@ -1165,3 +1165,15 @@ html[data-input="pad"] .dca-file, html[data-input="remote"] .dca-file { width: 2
 /* (2.7) a window being dragged: its own layer, and nothing inside reacts to the pointer passing over */
 .win.dragging { will-change: translate; }
 .win.dragging .wbody { pointer-events: none; }
+
+/* Settings, About: This Dice (js/diegl.js) */
+.srow.tdice { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: 18px; align-items: center; }
+.tdice canvas { width: 100%; aspect-ratio: 1; border-radius: 20px; background: radial-gradient(closest-side, rgba(124, 156, 255, .16), transparent), #000; cursor: grab; touch-action: none; }
+.tdice canvas:active { cursor: grabbing; }
+.tdice-side { display: grid; gap: 8px; align-content: start; }
+.tdice-side > b { font: 500 1.4rem/1 var(--pixel); }
+.tdice-side .b { justify-self: start; }
+.tdice-l { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.tdice-l li { display: grid; grid-template-columns: 9.5em 1fr; gap: 10px; align-items: baseline; padding: 4px 0 4px 12px; border-left: 3px solid var(--pc); font: 600 .88rem/1.3 var(--read); }
+.tdice-l li span { color: var(--muted); }
+@media (max-width: 640px) { .srow.tdice { grid-template-columns: 1fr; } }

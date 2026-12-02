@@ -416,17 +416,53 @@ def apply(cfg, quiet=False, src=None):
         settings['welcome'] = {'name': cfg.get('name') or '', 'done': done, 'problems': problems, 'at': int(time.time())}
     save_settings(settings)
     if apps:
+        # diced installs them (it keeps running; this start-up service stops when it's done, and anything
+        # started from here used to stop with it, so the apps never came)
         try:
-            subprocess.Popen([sys.executable, os.path.abspath(__file__), '--install-apps'] + apps, stdout=open('/var/log/dice-apps.log', 'a'),
-                             stderr=subprocess.STDOUT, start_new_session=True)
+            want_apps(apps)
         except OSError as e:
-            log('could not start installing apps: %s' % e)
+            log('could not keep the list of apps to install: %s' % e)
 
     # the Terminal apps, in the background once the internet is up
     suite = [a for a in (cfg.get('suite') or []) if re.fullmatch(r'[a-z]{2,10}', str(a))]
     if suite and who:
-        subprocess.Popen(['/opt/dice/bin/dice-suite'] + suite, stdout=open('/var/log/dice-suite.log', 'w'), stderr=subprocess.STDOUT, start_new_session=True)
+        background(['/opt/dice/bin/dice-suite'] + suite, '/var/log/dice-suite.log', 'dice-suite-install')
     return done, problems
+
+
+WANTED = '/var/lib/dice/apps-wanted.json'
+
+
+def want_apps(ids, path=WANTED):
+    """Add apps to the list diced installs from Flathub (it picks the list up within a minute)."""
+    try:
+        with open(path) as f:
+            have = [a for a in json.load(f) if isinstance(a, str)]
+    except (OSError, ValueError):
+        have = []
+    out = have + [a for a in ids if re.fullmatch(APP_ID, a) and a not in have]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + '.tmp', 'w') as f:
+        json.dump(out[:40], f)
+    os.replace(path + '.tmp', path)
+    return out
+
+
+def background(args, logfile, unit):
+    """Run something that outlives this start-up service: as a service of its own when systemd is
+    here (a oneshot service's leftovers are stopped with it), else just in the background."""
+    if shutil.which('systemd-run') and os.path.isdir('/run/systemd/system'):
+        code, out = sh(['systemd-run', '--no-block', '--collect', '--quiet', '--unit=%s-%d' % (unit, int(time.time())),
+                        '-p', 'StandardOutput=append:' + logfile, '-p', 'StandardError=append:' + logfile] + args, timeout=30)
+        if code == 0:
+            return True
+        log('systemd-run said: %s' % out[-200:])
+    try:
+        subprocess.Popen(args, stdout=open(logfile, 'a'), stderr=subprocess.STDOUT, start_new_session=True)
+        return True
+    except OSError as e:
+        log('could not start %s: %s' % (args[0], e))
+        return False
 
 
 def bootfs():

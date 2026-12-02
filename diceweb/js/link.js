@@ -94,7 +94,7 @@
     c.on = !!on;
     if (on && !c.code) LK.newCode();
     D.save();
-    if (on) start(); else { stop(); if (S.session) end('DiceLink was turned off.'); }
+    if (on) start(); else { stop(); if (S.session) end('DiceLink was turned off.'); LK.syncDiced(); }
     tell();
   };
 
@@ -108,12 +108,13 @@
     if (!S.running || !c.on || !c.code) { S.running = false; return; }
     try {
       if (!S.me || S.me.code !== c.code) S.me = Object.assign({ code: c.code }, await keysOf(c.code));
-      const r = await call('/dice/link/' + S.me.id + '/recv?me=host&after=' + S.after + (S.wakeSeen ? '&wake=seen' : ''));
+      // (asleep: "off" like a TV. The laptop then knows to ring the doorbell, and waits for the screen)
+      const r = await call('/dice/link/' + S.me.id + '/recv?me=host&after=' + S.after + (S.wakeSeen ? '&wake=seen' : '') + (asleep() ? '&asleep=1' : ''));
       S.wakeSeen = false;
       S.after = Math.max(S.after, r.n || 0);
       S.last = Date.now(); S.error = '';
-      // the doorbell: a laptop wants this PC on (DiceOS in standby: the screen comes back)
-      if (r.wake) { S.wakeSeen = true; if (real() && D.sys.status && D.sys.status.standby) D.sys.post('/api/power', { action: 'wake' }); }
+      // the doorbell: a laptop wants this PC on (DiceOS "off" like a TV: the screen comes back)
+      if (r.wake) { S.wakeSeen = true; rang(r.at); }
       for (const m of r.msgs || []) {
         const x = await open(S.me.key, m.box);
         if (!x) continue;
@@ -122,9 +123,38 @@
         else if (x.t === 'card?' && /^helper:/.test(m.from)) card(m.from);
       }
     } catch (e) { S.error = e.message || 'The website isn\'t answering.'; }
+    diced().catch(() => {});
     tell();
     timer = setTimeout(tick, S.session && S.session.state !== 'connected' ? 1200 : S.error ? 15000 : 4000);
   }
+  const asleep = () => !!(D.standbyOn || (real() && D.sys.status && D.sys.status.standby));
+  // someone rang: wake up (from "off" like a TV, or the sleep screen), ding-dong, and say so
+  let lastRing = 0;
+  function rang(at) {
+    if (at && at === lastRing) return;
+    lastRing = at || Date.now();
+    if (D.standbyOn || D.asleep) D.wake();
+    else if (real() && D.sys.status && D.sys.status.standby) D.sys.post('/api/power', { action: 'wake' });
+    if (window.DiceSound) DiceSound.play('doorbell');
+    D.toast({ icon: 'link', c: '#8fb6ff', title: 'DiceLink: someone rang the doorbell', text: 'A laptop wants to use ' + LK.name() + '. You\'ll be asked before it connects.' });
+    D.emit('link-rang');
+  }
+  LK.rang = rang;
+  // On DiceOS, diced keeps the doorbell too: Chromium can slow this page right down while the screen is
+  // off, but diced always hears it, wakes the screen, and wakes the PCs this device helps.
+  let told = '';
+  async function diced() {
+    if (!real()) return;
+    const c = conf();
+    const helps = [];
+    for (const h of c.helps) { try { helps.push({ id: (await keysOf(h.code)).id, mac: h.mac, name: h.name }); } catch (e) { /* a broken code: skip it */ } }
+    const want = { action: 'doorbell', host: c.on && S.me ? S.me.id : '', helpers: helps, hid: helps.length ? helperId() : '', hub: hub() };
+    const key = JSON.stringify(want);
+    if (key === told) return;
+    const r = await D.sys.post('/api/link', want).catch(() => null);
+    if (r && r.ok) { told = key; LK.diced = true; } else LK.diced = false;
+  }
+  LK.syncDiced = () => { told = ''; return diced(); };
   async function reply(to, obj) { if (S.me) await call('/dice/link/' + S.me.id + '/send', { to, from: 'host', box: await seal(S.me.key, obj) }).catch(() => {}); }
   // a Dice device at home asking how to wake this PC (it has the code too)
   async function card(to) {
@@ -193,7 +223,8 @@
       const ok = await Promise.race([D.ask({ title: (sess.from || 'A laptop') + ' wants to use this PC', text: 'With DiceLink, from anywhere. They\'ll see the screen and can use the keyboard and mouse. Only say yes if it\'s you, or someone you trust.', buttons: [{ label: 'Let them in', value: true, go: true }, { label: 'No', value: false }] }), new Promise((r) => setTimeout(() => r(false), 30000))]);
       if (!ok) { S.session = null; tell(); return reply(x.v, { t: 'no', why: 'The person at the PC said no.' }); }
     }
-    if (real() && D.sys.status && D.sys.status.standby) await D.sys.post('/api/power', { action: 'wake' }).catch(() => {});
+    if (D.standbyOn || D.asleep) D.wake();
+    else if (real() && D.sys.status && D.sys.status.standby) await D.sys.post('/api/power', { action: 'wake' }).catch(() => {});
     let stream;
     try { stream = await capture(); } catch (e) {
       S.session = null; tell();
@@ -303,16 +334,17 @@
     if (!got) throw new Error('The PC didn\'t answer. Turn DiceLink on there (and leave it on), then try again.');
     if (!got.mac) throw new Error(got.name + ' didn\'t say its network card (Wake-on-LAN needs DiceOS on a PC, plugged in with a cable).');
     c.helps = c.helps.filter((x) => x.mac !== got.mac).concat([{ name: name || got.name, code: LK.format(LK.parse(code)), mac: got.mac, wired: got.wired, wol: got.wol, at: Date.now() }]);
-    D.save(); helping(); tell();
+    D.save(); LK.syncDiced(); helping(); tell();
     return got;
   };
-  LK.unhelp = (mac) => { const c = conf(); c.helps = c.helps.filter((x) => x.mac !== mac); D.save(); tell(); };
+  LK.unhelp = (mac) => { const c = conf(); c.helps = c.helps.filter((x) => x.mac !== mac); D.save(); LK.syncDiced(); tell(); };
   const helperId = () => { const c = conf(); if (!c.hid) { c.hid = b64u(crypto.getRandomValues(new Uint8Array(6))); D.save(); } return c.hid; };
   let helpT = 0;
   async function helping() {
     clearTimeout(helpT);
     const c = conf();
     if (!c.helps.length || !real()) return;
+    if (LK.diced) { helpT = setTimeout(helping, 60000); return; } // diced is listening for these
     for (const h of c.helps) {
       try {
         const k = await keysOf(h.code);
@@ -329,6 +361,19 @@
   LK.wakeNow = async (mac) => (real() ? D.sys.post('/api/link', { action: 'wake', mac }) : { ok: false, error: 'Waking another PC works on DiceOS.' });
   LK.hub = hub;
 
+  // diced heard a doorbell (this PC's, while the page was slowed down) or woke a PC this device helps
+  D.on('link-ev', (ev) => {
+    if (ev.t === 'rang') { S.wakeSeen = true; rang(ev.at); }
+    if (ev.t === 'woke') { const h = conf().helps.find((x) => x.mac === ev.mac); if (h) { h.lastRing = ev.at; h.woke = Date.now(); D.save(); } D.toast({ icon: 'link', c: '#8fb6ff', title: 'DiceLink: waking ' + (ev.name || 'a PC'), text: 'Someone far away rang its doorbell.' }); tell(); }
+  });
+  // ring this PC's own doorbell, to try it (from the DiceLink app)
+  LK.testBell = async function () {
+    const c = conf();
+    if (!c.on || !c.code) throw new Error('Turn DiceLink on first.');
+    const k = await keysOf(c.code);
+    await call('/dice/link/' + k.id + '/wake', {});
+    clearTimeout(timer); timer = setTimeout(tick, 300);
+  };
   // on at start, if it was on before
-  setTimeout(() => { const c = conf(); if (c.on && c.code) start(); helping(); }, 2500);
+  setTimeout(() => { const c = conf(); if (c.on && c.code) start(); diced().then(helping, helping); }, 2500);
 })();
