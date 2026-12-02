@@ -1,15 +1,15 @@
 // The Dice die in real 3D, with the graphics chip: a glossy black die with rounded edges and white dots,
 // that you can turn with the pointer, and that opens. The lid lifts and two sides swing out on hinges,
-// and inside is a machine: nine geared plates turning on a shaft, one for each layer of DiceOS.
+// and inside is everything DiceOS is made of, as the things themselves, wired up to its helper.
 //
 // The same die as die3d.js draws as pixel art (the same sides: 1 on the left, 2 on top, 3 on the right
 // when it rests), drawn here smooth and live. Used by the DiceOS page on the website, and by
 // "This Dice" in Settings on DiceOS.
 //
 //   const die = DiceGL.create(canvas, { transparent: true });
-//   die.set({ open: 1, expand: 0.5 });  // open: 0 closed, 1 open; expand: the plates spread apart
-//   die.set({ active: 3, zoom: 1.2 });    // light up one plate (-1: none); bigger or smaller
-//   die.plate(i)                          // where plate i is: { y, r } (in the die's units)
+//   die.set({ open: 1, expand: 0.5 });  // open: 0 closed, 1 open; expand: what's inside rises up into a tower
+//   die.set({ active: 3, zoom: 1.2 });    // light up one part (-1: none); bigger or smaller
+//   die.part(i, side)                     // where layer i of DiceOS is, inside (in the die's units)
 //   die.drag(dx, dy); die.release();    // turning it by hand (it keeps spinning, slowing down)
 //   die.frame(now);                     // draw (call from requestAnimationFrame)
 // DiceGL.create returns null when there's no WebGL (the caller shows something else).
@@ -58,8 +58,7 @@
   // Ray marching: each pixel follows its ray until it meets something, then lights what it met.
   // Closed, it's one box with rounded edges. Opening, it's a cabinet: the lid lifts on a hinge along its
   // back edge, and the two front sides swing out on hinges at their back edges, so the die opens into a
-  // sector you can see into. Inside is the machine: nine geared plates on a shaft, one for each layer of
-  // DiceOS (the computer at the bottom, Dice Cloud on top), turning, between brass pillars and bridges.
+  // sector you can see into. Inside is everything DiceOS is made of (see machine() below).
   const FRAG = `precision highp float;
 uniform vec2 uRes; uniform mat3 uM; uniform float uOpen; uniform float uExpand; uniform float uT; uniform float uDist; uniform float uFov;
 uniform float uActive; uniform float uPaper; uniform vec2 uShift;
@@ -69,13 +68,15 @@ float sdCyl(vec3 p, float r, float h){ vec2 d = abs(vec2(length(p.xz), p.y)) - v
 float box2(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.)) + min(max(d.x, d.y), 0.); }
 vec2 r2(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 // how far open: the lid first, then the two front sides
-float lidA(){ return 1.95 * smoothstep(0., .55, uOpen); }
+float lidA(){ return 1.95 * smoothstep(0., .55, uOpen) + .95 * uExpand; }   // (spread out, it lies back flat)
 float doorA(){ return 1.6 * smoothstep(.15, 1., uOpen); }
 // where a point on each moving piece was before it moved
 vec3 inLid(vec3 p){ vec2 q = r2(p.yz - vec2(.9), -lidA()) + vec2(.9); return vec3(p.x, q.x, q.y); }
 vec3 inDoorX(vec3 p){ vec2 q = r2(p.zx - vec2(.9), doorA()) + vec2(.9); return vec3(q.y, p.y, q.x); }
 vec3 inDoorZ(vec3 p){ vec2 q = r2(p.zx + vec2(.9), -doorA()) - vec2(.9); return vec3(q.y, p.y, q.x); }
 float hollow(vec3 p){ return max(sdRB(p, vec3(1.), .3), -sdRB(p, vec3(.87), .2)); }
+// (a side on its own has no floor or ceiling inside it, or rays would skim a floor that isn't there)
+float walls(vec3 p){ return max(sdRB(p, vec3(1.), .3), -sdRB(p, vec3(.87, 3., .87), .2)); }
 // the part of the walls whose outside faces n (split along the die's diagonals)
 float wedge(vec3 p, vec2 n){ vec2 t = vec2(-n.y, n.x); float a = dot(p.xz, n), b = dot(p.xz, t); return max(b - a, -b - a) * .7071; }
 vec2 shell(vec3 p){
@@ -84,10 +85,10 @@ vec2 shell(vec3 p){
   float back = min(wedge(p, vec2(0., 1.)), wedge(p, vec2(-1., 0.)));
   vec2 res = vec2(max(hollow(p), min(p.y + CUT + g, max(band, back) + g)), 1.);
   vec3 q = inDoorX(p);
-  float d = max(hollow(q), max(max(q.y - CUT, -CUT - q.y), wedge(q, vec2(1., 0.))) + g);
+  float d = max(walls(q), max(max(q.y - CUT, -CUT - q.y), wedge(q, vec2(1., 0.))) + g);
   if (d < res.x) res = vec2(d, 2.);
   q = inDoorZ(p);
-  d = max(hollow(q), max(max(q.y - CUT, -CUT - q.y), wedge(q, vec2(0., -1.))) + g);
+  d = max(walls(q), max(max(q.y - CUT, -CUT - q.y), wedge(q, vec2(0., -1.))) + g);
   if (d < res.x) res = vec2(d, 3.);
   q = inLid(p);
   d = max(hollow(q), CUT - q.y + g);
@@ -98,59 +99,132 @@ vec2 shell(vec3 p){
   if (pin < res.x) res = vec2(pin, 4.);
   return res;
 }
-// a gear: radius R, N teeth, half as thick as h, turned by a (q from its middle)
-float gear(vec3 q, float R, float N, float h, float a){
-  q.zx = r2(q.zx, a);
-  float rr = length(q.xz), an = atan(q.z, q.x), sec = 6.2831853 / N;
-  float a2 = mod(an + .5 * sec, sec) - .5 * sec;
-  float tooth = max(box2(vec2(rr * cos(a2) - R - .008, rr * sin(a2)), vec2(.011, .25 * sec * R)), abs(q.y) - h * .8);
-  return min(max(sdCyl(q, R, h), .03 - rr), tooth);
+// ---- inside: everything DiceOS is made of, as the things themselves ----
+// At the bottom, the computer (a little circuit board). Up the middle, diced, DiceOS's helper: a column
+// with a cable out to each of the rest, which wind round it on the way up: Linux (an engine block with
+// fins), the screen, DiceWeb (windows), Shield, Deuce (an orb in two rings), DiceLink (a laptop, and its
+// signal) and Dice Cloud on top. Opened up further, they spread out round the column.
+const vec3 FR = vec3(.7071, 0., -.7071), RT = vec3(-.7071, 0., -.7071);   // towards you, and to your right
+float sdCap(vec3 p, vec3 a, vec3 b, float r){ vec3 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.); return length(pa - ba * h) - r; }
+float sdTorus(vec3 p, float R, float r){ return length(vec2(length(p.xz) - R, p.y)) - r; }
+float smin(float a, float b, float k){ float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
+float itemScale(){ return mix(1., 2., uExpand); }
+float baseY(){ return -.74; }
+vec3 itemPos(float k){
+  // (opened further, they rise right up out of the box into a tower, still round the column)
+  float th = radians(-25. + k * 51.43 - 12. * uExpand), r = mix(.5, .72, uExpand);
+  return vec3(cos(th) * r, mix(-.5 + k * .18, 1. + k * .36, uExpand), sin(th) * r);
 }
-// the machine: nine plates, geared round the edge, with windows cut in them
-float spacing(){ return mix(.152, .33, uExpand); }
-float plateR(float i){ return .64 + .07 * sin(i * 2.3 + .4); }
-float plateTurn(float i){ return uT * (mod(i, 2.) < .5 ? 1. : -1.) * (.22 + .05 * i); }
-vec2 plate(vec3 p, float i){
-  vec3 q = p - vec3(0., (i - 4.) * spacing(), 0.);
-  float R = plateR(i);
-  q.zx = r2(q.zx, plateTurn(i));
-  float rr = length(q.xz), an = atan(q.z, q.x);
-  float d = sdCyl(q, R, .02);
-  float N = floor(R * 70.), sec = 6.2831853 / N;
-  float a2 = mod(an + .5 * sec, sec) - .5 * sec;
-  d = min(d, max(box2(vec2(rr * cos(a2) - R - .012, rr * sin(a2)), vec2(.016, .27 * sec * R)), abs(q.y) - .016));
-  float hs = 6.2831853 / 5.;
-  float ha = mod(an + .5 * hs, hs) - .5 * hs;
-  d = max(d, -(box2(vec2(rr * cos(ha) - R * .56, rr * sin(ha)), vec2(R * .17, R * .15)) - .03));
-  d = min(d, sdCyl(q, .075, .04));
-  // little chips between the windows
-  float ca = mod(an + hs, hs) - .5 * hs;
-  float chip = sdRB(vec3(rr * cos(ca) - R * .64, q.y - .032, rr * sin(ca)), vec3(.05, .013, .04), .006);
-  d = min(d, chip);
-  // and on top, a brass gear train: a sun gear round the shaft, and three planets round it
-  vec3 g = q - vec3(0., .034, 0.);
-  float gears = gear(g, .125, 14., .011, plateTurn(i) * .6);
-  float s3 = 6.2831853 / 3.;
-  float pa = mod(an + .5 * s3, s3) - .5 * s3;
-  gears = min(gears, gear(vec3(rr * cos(pa) - .245, g.y, rr * sin(pa)), .082, 10., .011, -plateTurn(i) * 2.4 - uT * 1.1));
-  return gears < d ? vec2(gears, 5.) : vec2(d, 10. + i);
+// which layer of DiceOS each thing round the column is (the computer is 0, diced 2)
+float itemLayer(float k){ return k < .5 ? 1. : k + 2.; }
+float shield2(vec2 q){
+  float ves = max(length(q - vec2(-.1, .02)) - .21, length(q - vec2(.1, .02)) - .21);
+  return min(max(ves, q.y - .1), box2(q - vec2(0., .05), vec2(.105, .055)));
+}
+// one of the things, in its own space (x: to your right, y: up, z: towards you), about .2 across
+vec2 item(vec3 q, float k){
+  if (k < .5) {        // Linux: the engine, with cooling fins
+    float d = sdRB(q, vec3(.13, .055, .1), .02);
+    vec3 f = q - vec3(0., .085, 0.); f.x = mod(f.x + .0175, .035) - .0175;
+    d = min(d, max(box2(f.xy, vec2(.006, .035)), max(abs(q.x) - .12, abs(q.z) - .085)));
+    return vec2(d, 41.);
+  }
+  if (k < 1.5) {       // the screen, on a little stand
+    float d = sdRB(q, vec3(.17, .105, .012), .012);
+    vec2 st = vec2(min(sdCap(q, vec3(0., -.1, -.01), vec3(0., -.15, -.03), .012), sdRB(q - vec3(0., -.16, -.03), vec3(.06, .006, .04), .004)), 42.);
+    vec2 face = vec2(max(sdRB(q - vec3(0., 0., .004), vec3(.155, .09, .01), .008), -q.z + .006), 52.);
+    vec2 r = vec2(d, 42.);
+    if (face.x < r.x + .002 && q.z > .004) r = face;
+    return st.x < r.x ? st : r;
+  }
+  if (k < 2.5) {       // DiceWeb: three windows, one in front of the other
+    vec2 r = vec2(1e5, 43.);
+    for (int i = 0; i < 3; i++) {
+      float f = float(i) - 1.;
+      float d = sdRB(q - vec3(f * .045, -f * .035, f * .03), vec3(.11, .075, .005), .006);
+      if (d < r.x) r = vec2(d, 43. + .1 * float(i));
+    }
+    return r;
+  }
+  if (k < 3.5) {       // Shield
+    float d = max(shield2(q.xy), abs(q.z) - .022) - .006;
+    return vec2(d, 44.);
+  }
+  if (k < 4.5) {       // Deuce: an orb, and two rings round it, turning
+    float d = length(q) - .075;
+    vec3 a = q; a.xy = r2(a.xy, .6); a.xz = r2(a.xz, uT * .9);
+    vec3 b = q; b.yz = r2(b.yz, 1.1); b.xy = r2(b.xy, -uT * .7);
+    float rings = min(sdTorus(a, .125, .006), sdTorus(b, .108, .006));
+    return rings < d ? vec2(rings, 55.) : vec2(d, 45.);
+  }
+  if (k < 5.5) {       // DiceLink: a laptop, and its signal going out
+    vec3 lb = q - vec3(0., -.06, .02);
+    float base = sdRB(lb, vec3(.105, .006, .07), .004);
+    vec3 ls = q - vec3(0., -.054, -.05); ls.yz = r2(ls.yz, -.25);
+    float scr = sdRB(ls - vec3(0., .065, 0.), vec3(.105, .065, .004), .004);
+    vec2 r = base < scr ? vec2(base, 46.) : vec2(scr, ls.z > .002 ? 56. : 46.);
+    float w = fract(uT * .5);
+    for (int i = 0; i < 3; i++) {
+      float rad = .05 + .045 * (float(i) + w);
+      vec3 sq = q - vec3(0., .1, -.03);
+      float arc = max(length(vec2(length(sq.xy) - rad, sq.z)) - .006, -sq.y + .01);
+      arc = max(arc, abs(sq.x) - rad * .8);
+      if (arc < r.x) r = vec2(arc, 66.);
+    }
+    return r;
+  }
+  // Dice Cloud
+  float d = length(q - vec3(-.08, 0., 0.)) - .062;
+  d = smin(d, length(q - vec3(0., .035, 0.)) - .082, .04);
+  d = smin(d, length(q - vec3(.085, -.005, 0.)) - .06, .04);
+  d = smin(d, length(q - vec3(.01, -.02, .03)) - .07, .04);
+  d = max(d, -q.y - .05);
+  return vec2(d, 47.);
+}
+// the computer at the bottom: a little circuit board, with chips, pins and ports
+vec2 baseBoard(vec3 p){
+  float pcb = sdRB(p, vec3(.68, .02, .68), .03);
+  vec2 r = vec2(pcb, 60.);
+  float chips = sdRB(p - vec3(.32, .04, .16), vec3(.13, .02, .13), .01);
+  chips = min(chips, sdRB(p - vec3(.3, .035, -.22), vec3(.11, .015, .08), .008));
+  chips = min(chips, sdRB(p - vec3(-.28, .035, .3), vec3(.09, .015, .09), .008));
+  if (chips < r.x) r = vec2(chips, 61.);
+  vec3 g = p - vec3(-.2, .07, -.58); g.x = mod(g.x + .025, .05) - .025;   // a row of pins
+  float pins = max(max(box2(g.xz, vec2(.009)), abs(g.y) - .05), abs(p.x + .2) - .4);
+  float hdr = sdRB(p - vec3(-.2, .035, -.58), vec3(.41, .015, .03), .004);
+  if (hdr < r.x) r = vec2(hdr, 61.);
+  if (pins < r.x) r = vec2(pins, 63.);
+  float ports = sdRB(p - vec3(.58, .1, .38), vec3(.13, .08, .1), .01);
+  ports = min(ports, sdRB(p - vec3(.58, .1, .08), vec3(.13, .08, .1), .01));
+  ports = min(ports, sdRB(p - vec3(-.4, .05, .62), vec3(.06, .03, .06), .008));
+  if (ports < r.x) r = vec2(ports, 62.);
+  return r;
 }
 vec2 machine(vec3 p){
-  float sp = spacing(), top = 4. * sp + .07, rr = length(p.xz);
-  float bound = max(rr - .84, abs(p.y) - top - .05);
+  float rr = length(p.xz), top = mix(.66, 3.4, uExpand), bot = baseY();
+  float bound = max(rr - mix(.86, 1.2, uExpand), max(p.y - top - .3, bot - .08 - p.y));
   if (bound > .04) return vec2(bound, 0.);
-  float k = clamp(floor(p.y / sp + 4.), 0., 7.);
-  vec2 a = plate(p, k), b = plate(p, k + 1.);
-  vec2 res = a.x < b.x ? a : b;
-  if (sp - .05 < res.x) res = vec2(sp - .05, 0.);
-  float shaft = sdCyl(p, .045, top + .03);
-  if (shaft < res.x) res = vec2(shaft, 4.);
-  float s3 = 6.2831853 / 3.;
-  float a3 = mod(atan(p.z, p.x) + .5 * s3 + .45, s3) - .5 * s3;
-  float pillar = max(length(vec2(rr * cos(a3) - .79, rr * sin(a3))) - .022, abs(p.y) - top - .02);
-  float bridge = max(box2(vec2(rr * cos(a3) - .42, rr * sin(a3)), vec2(.37, .024)), abs(abs(p.y) - top) - .017);
-  float brass = min(pillar, bridge);
-  if (brass < res.x) res = vec2(brass, 5.);
+  vec2 res = baseBoard(p - vec3(0., bot, 0.));
+  // diced: the column up the middle, with a collar and a light at each floor
+  float col = sdCyl(p - vec3(0., (top + bot) * .5, 0.), .045, (top - bot) * .5);
+  if (col < res.x) res = vec2(col, 64.);
+  float s = itemScale();
+  for (int i = 0; i < 7; i++) {
+    float k = float(i);
+    vec3 c = itemPos(k), q = p - c;
+    float collar = sdCyl(p - vec3(0., c.y, 0.), .07, .014);
+    if (collar < res.x) res = vec2(collar, 65.);
+    // its cable, from the column out to it
+    vec3 dir = normalize(vec3(c.x, 0., c.z));
+    float cab = sdCap(p, vec3(0., c.y, 0.) + dir * .06, c - dir * .1 * s, .011);
+    if (cab < res.x) res = vec2(cab, 70. + k);
+    float bs = length(q) - .24 * s;
+    if (bs > .04) { if (bs < res.x) res = vec2(bs, 0.); continue; }
+    vec3 lq = vec3(dot(q, RT), q.y, dot(q, FR)) / s;
+    vec2 o = item(lq, k);
+    o.x *= s;
+    if (o.x < res.x) res = o;
+  }
   return res;
 }
 vec2 map(vec3 p){
@@ -190,6 +264,7 @@ vec3 layerC(float i){
   if (i > 4.5) c = vec3(.18, .55, .88); if (i > 5.5) c = vec3(.27, .42, .9); if (i > 6.5) c = vec3(.68, .45, .9); if (i > 7.5) c = vec3(.96, .38, .45);
   return c;
 }
+float lit(float layer){ return 1. - step(.5, abs(layer - uActive)); }
 // a bright studio round it: paper all round, a big soft light above, a strip on the right
 vec3 env(vec3 r){
   vec3 lo = mix(vec3(.03, .03, .04), vec3(.42, .41, .39), uPaper), hi = mix(vec3(.16, .17, .2), vec3(.98, .975, .96), uPaper);
@@ -213,13 +288,13 @@ void main(){
   vec2 uv = (frag - .5 * uRes) / uRes.y * 2.;
   vec3 ro = vec3(0., 0., uDist);
   vec3 rd = normalize(vec3(uv * uFov, -1.));
-  float bound = 1.8 + uOpen * 1.35 + uExpand * .4;
+  float bound = 1.8 + uOpen * 1.35 + uExpand * 1.25;
   float bb = dot(ro, rd), cc = dot(ro, ro) - bound * bound, h = bb * bb - cc;
   if (h < 0.) { gl_FragColor = vec4(0.); return; }
   float t = max(0., -bb - sqrt(h)), tEnd = -bb + sqrt(h);
   vec3 p; vec2 hit = vec2(1e5, 0.); bool found = false;
   float pix = uFov * 2. / uRes.y, edge = 1e5;
-  for (int i = 0; i < 120; i++) {
+  for (int i = 0; i < 200; i++) {
     p = uM * (ro + rd * t);
     hit = map(p);
     edge = min(edge, hit.x / (t * pix));
@@ -260,34 +335,87 @@ void main(){
       float rib = smoothstep(.43, .5, abs(fract(w.x * 9.) - .5)) + smoothstep(.43, .5, abs(fract(w.y * 9.) - .5));
       col = vec3(.075, .077, .085) * (.45 + .55 * dif) * (1. - .35 * min(rib, 1.)) + F * E * .25 + sp * .25;
     }
-  } else if (id < 4.5) {
-    col = E * vec3(.92, .93, .95) * .85 + sp;                       // chrome: the shaft and the pins
-  } else if (id < 5.5) {
-    vec3 brass = vec3(.74, .52, .2);
-    col = brass * (.06 + .22 * dif) + brass * brass * E * 1.25 + vec3(1., .92, .75) * sp * .9;   // polished brass: pillars, bridges, the gear trains
+  } else if (id < 4.5 || (id > 63.5 && id < 64.5) || (id > 54.5 && id < 55.5)) {
+    col = E * vec3(.92, .93, .95) * .85 + sp;                       // chrome: the hinges' pins, diced's column, Deuce's rings
+    if (id > 63.5 && id < 64.5) col *= 1. + .5 * lit(2.);
+  } else if (id > 69.5) {
+    // a cable, with light running along it, out from diced to the thing it serves
+    float k = id - 70.;
+    vec3 c = itemPos(k), dir = normalize(vec3(c.x, 0., c.z));
+    float t = dot(p - vec3(0., c.y, 0.), dir) / max(.01, length(c.xz));
+    vec3 lc = layerC(itemLayer(k));
+    col = vec3(.03) * (.4 + .6 * dif) + F * E * .3 + sp * .3;
+    col += lc * smoothstep(.75, 1., fract(t * 2.5 - uT * 1.2)) * (1.2 + 1.5 * lit(itemLayer(k)));
+  } else if (id > 64.5 && id < 65.5) {
+    vec3 y = layerC(2.);                                               // diced's collars, in its colour
+    col = y * (.3 + .6 * dif) + y * E * .3 + sp * .7 + y * .4 * lit(2.);
+  } else if (id > 59.5 && id < 63.5) {
+    // the computer at the bottom: a little circuit board
+    vec3 q = p - vec3(0., baseY(), 0.);
+    if (id < 60.5) {
+      vec3 g = vec3(.04, .3, .17);
+      float tr = smoothstep(.006, .002, abs(fract(q.z * 14. + step(.0, q.x) * .5) - .5) / 14.) * step(abs(q.x), .6) * step(.03, abs(q.x - .1));
+      float silk = smoothstep(.004, .0, abs(max(abs(q.x - .32), abs(q.z - .16)) - .16));
+      g = mix(g, vec3(.12, .45, .26), tr * .6);
+      g = mix(g, vec3(.9), silk);
+      col = g * (.35 + .65 * dif) + F * E * .25 + sp * .4;
+    } else if (id < 61.5) col = vec3(.035) * (.4 + .6 * dif) + F * E * .3 + sp * .4;
+    else if (id < 62.5) col = vec3(.75, .76, .78) * (.25 + .4 * dif) + vec3(.7) * E * .4 + sp * .8;
+    else col = vec3(.85, .64, .26) * (.2 + .3 * dif) + vec3(.85, .64, .26) * E * .6 + sp * .9;
+    col += layerC(0.) * .25 * lit(0.);
   } else {
-    float i = id - 10.;
-    vec3 q = p - vec3(0., (i - 4.) * spacing(), 0.);
-    float rr = length(q.xz), R = plateR(i);
-    float lit = 1. - step(.5, abs(i - uActive)) ;
-    vec3 c = layerC(i);
-    if (q.y > .021 && rr > R * .4 && rr < R * .85) {
-      col = vec3(.03) * (.4 + .6 * dif) + F * E * .4 + sp * .4;   // a chip, with a light on it
-      vec2 qq = r2(q.zx, plateTurn(i));
-      float hs = 6.2831853 / 5., an = atan(qq.x, qq.y);
-      float ca = mod(an + hs, hs) - .5 * hs;
-      vec2 lc = vec2(rr * cos(ca) - R * .64 - .022, rr * sin(ca));
-      float led = 1. - smoothstep(.009, .013, max(abs(lc.x), abs(lc.y)));
-      col += c * led * (1.1 + .9 * sin(uT * 5. + i * 1.7));
-    } else if (rr > R - .006) {
-      col = c * (.35 + .65 * dif) * .85 + c * E * .3 + sp * .7;   // the rim, anodised in its layer's colour
-      col += c * lit * .45;
+    // one of the things round the column
+    float k = id < 49.5 ? floor(id - 41. + .001) : id < 59.5 ? floor(id - 51. + .001) : 5.;
+    if (id > 65.5) k = 5.;
+    float L0 = itemLayer(k);
+    vec3 lc = layerC(L0);
+    vec3 c = itemPos(k), q0 = p - c;
+    float sc = itemScale();
+    vec3 q = vec3(dot(q0, RT), q0.y, dot(q0, FR)) / sc;
+    if (id < 41.5) {                     // Linux: dark anodised metal, a line of its colour along the front
+      col = vec3(.09, .09, .1) * (.35 + .65 * dif) + F * E * .45 + sp * .7;
+      col = mix(col, lc * (.6 + .4 * dif), smoothstep(.006, .002, abs(q.y + .01)) * step(.09, q.z));
+    } else if (id < 42.5) {
+      col = vec3(.02) * (.4 + .6 * dif) + F * E * .6 + sp * .8;     // the screen's frame
+    } else if (id < 43.9) {              // DiceWeb's windows: white, with a coloured bar along the top
+      float wi = floor((id - 43.) * 10. + .5);
+      vec3 wc = wi < .5 ? vec3(.95, .44, .48) : wi < 1.5 ? vec3(.18, .55, .88) : vec3(.1, .7, .64);
+      float f = wi - 1.;
+      vec3 wq = q - vec3(f * .045, -f * .035, f * .03);
+      col = vec3(.96) * (.5 + .5 * dif) + E * .08 + sp * .4;
+      col = mix(col, wc * (.6 + .4 * dif), step(.05, wq.y));
+      col = mix(col, vec3(.86, .87, .9), step(abs(wq.y + .005), .006) * step(abs(wq.x), .08) * step(.0, wq.z));
+    } else if (id < 44.5) {              // Shield: enamel blue, a lighter middle, a white tick
+      float inner = shield2(q.xy * 1.35);
+      col = lc * (.3 + .6 * dif) + lc * E * .25 + sp * .8;
+      col = mix(col, mix(lc, vec3(1.), .35) * (.4 + .6 * dif), step(inner, 0.) * step(.0, q.z));
+      vec2 t = q.xy - vec2(-.01, .0);
+      float tick = min(sdCap(vec3(t, 0.), vec3(-.04, .005, 0.), vec3(-.01, -.025, 0.), .011), sdCap(vec3(t, 0.), vec3(-.01, -.025, 0.), vec3(.045, .04, 0.), .011));
+      col = mix(col, vec3(1.), step(tick, 0.) * step(.0, q.z));
+    } else if (id < 45.5) {              // Deuce's orb: glass, lit from inside
+      float glow = pow(1. - ndv, 2.);
+      col = mix(lc * .25, lc * 1.2 + .25, glow) + F * E * .5 + sp;
+      col += lc * (.3 + .3 * sin(uT * 3.)) * (.6 + lit(L0));
+    } else if (id < 46.5) {
+      col = vec3(.72, .73, .76) * (.25 + .45 * dif) + vec3(.7) * E * .35 + sp * .7;   // the laptop: aluminium
+    } else if (id < 47.5) {              // Dice Cloud: soft white, a little of its colour underneath
+      col = mix(vec3(1.), lc, .18 * smoothstep(.05, -.06, q.y)) * (.62 + .38 * dif) + E * .05;
+    } else if (id > 51.5 && id < 52.5) { // the screen, on: a little DiceOS desktop
+      vec2 u = q.xy / vec2(.155, .09);
+      vec3 d = mix(vec3(.45, .66, 1.), vec3(.8, .89, 1.), (1. - u.y) * .5);
+      d = mix(d, vec3(.35, .68, .33), step(u.y, -.25 + .08 * sin(u.x * 4.)));
+      d = mix(d, vec3(1.), step(.8, u.y) * .7);
+      float dock = step(abs(u.y + .8), .09) * step(abs(u.x), .45);
+      vec3 dc = layerC(floor((u.x + .45) / .9 * 6.) + 2.);
+      d = mix(d, mix(vec3(1.), dc, step(.3, abs(fract((u.x + .45) / .15) - .5) * -2. + 1.)), dock);
+      d = mix(d, vec3(.97), step(abs(u.x + .15), .38) * step(abs(u.y - .2), .32));
+      col = d * .95 + F * E * .4 + sp * .5;
+    } else if (id > 55.5 && id < 56.5) {
+      col = mix(vec3(.18, .12, .3), lc, .55) + F * E * .4 + sp * .5;   // the laptop's screen
     } else {
-      float lathe = .88 + .12 * sin(rr * 420.);                     // machined rings
-      vec3 al = vec3(.6, .61, .63) * lathe;
-      col = al * (.16 + .45 * dif) + al * E * .3 + sp * .5;         // brushed aluminium
-      col = mix(col, col * (.7 + .5 * c), .25 + .35 * lit);
+      col = lc * 1.4 + .15;                                         // DiceLink's signal, going out
     }
+    col += lc * .3 * lit(L0);
   }
   if (uOpen > .001 && id > 1.5) col *= .55 + .45 * shadow(p + nl * .01, Ld);
   else if (uOpen > .001) col *= .75 + .25 * shadow(p + nl * .01, Ld);
@@ -337,8 +465,16 @@ void main(){
       die.dragging = true;
     };
     die.release = () => { die.dragging = false; };
-    // the machine's plates (as the shader has them): where plate i is, in the die's units
-    die.plate = (i) => ({ y: (i - 4) * (0.152 + (0.33 - 0.152) * Math.max(0, Math.min(1, die.expand))), r: 0.64 + 0.07 * Math.sin(i * 2.3 + 0.4) });
+    // where the part of DiceOS for layer i is (0: the computer, 2: diced, the rest round diced's column),
+    // in the die's units; side: a direction (in the die's space) to take the point on its edge towards
+    die.part = function (i, side) {
+      const e = Math.max(0, Math.min(1, die.expand)), lerp = (a, b) => a + (b - a) * e;
+      const sd = side || [0, 0, 0], sc = lerp(1, 2);
+      if (i === 0) return [sd[0] * 0.62, -0.74, sd[2] * 0.62];
+      if (i === 2) return [sd[0] * 0.05, lerp(-0.25, 0.75), sd[2] * 0.05];
+      const k = i === 1 ? 0 : i - 2, th = (-25 + k * 51.43 - 12 * e) * Math.PI / 180, r = lerp(0.5, 0.72);
+      return [Math.cos(th) * r + sd[0] * 0.17 * sc, lerp(-0.5 + k * 0.18, 1 + k * 0.36), Math.sin(th) * r + sd[2] * 0.17 * sc];
+    };
     // where the world's directions point, in the die's own space (for labels beside it)
     die.cols = () => Q.toCols(Q.mul(die.extra, die.q));
     die.rest = REST;

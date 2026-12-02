@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.2
+
+- DiceWeb 2.9.2: This Dice, in Settings, About, has everything DiceOS is made of inside it instead of gears, and opened further it all rises up into a tower.
+
 ## 2.9.1
 
 - DiceWeb 2.9.1: This Dice, in Settings, About, opens like a cabinet into a machine of geared plates, drawn sharp.
