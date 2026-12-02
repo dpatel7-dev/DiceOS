@@ -1,4 +1,4 @@
-// Shield's door to DiceOS's own pages (Settings, SereneTab): they ask with
+// Shield's door to DiceOS's own pages (Settings, Lens's start page): they ask with
 // window.postMessage({dice: 'shield', id, msg}) and hear back {dice: 'shield-re', id, data}.
 // Only pages from DiceOS itself (127.0.0.1) get this script.
 (() => {

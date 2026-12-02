@@ -1,12 +1,12 @@
 // Shield: DiceOS's ad blocker, for everything.
 //
-// - Websites: in SereneTab and every browser window, a Chromium extension that comes with
+// - Websites: in Lens and every browser window, a Chromium extension that comes with
 //   DiceOS (DiceOS/shield) stops requests to ad and tracker addresses, hides the boxes ads
 //   leave behind, drops Google's full-page ads and takes the ads out of YouTube's videos.
 //   This page talks to it through its bridge (window.postMessage).
 // - Every app: Prism keeps a list of ad addresses in the computer's hosts file, so they go
 //   nowhere for any app (/api/shield).
-// Here: Settings, Shield; and D.shield, which SereneTab's shield button uses.
+// Here: Settings, Shield; and D.shield, which Lens's shield button uses.
 (function () {
   'use strict';
   const D = window.Dice, h = D.h, esc = D.esc;
@@ -44,14 +44,11 @@
       setTimeout(() => { if (waiting.has(id)) { waiting.delete(id); res(null); } }, 1500);
     });
   };
-  // On DiceOS: Shield takes off the headers that keep sites out of other pages, in this tab only, so
-  // SereneTab shows them in its own tabs instead of starting a slow second browser (js/logic.js howToShow)
+  // (Before 2.10 the desktop asked Shield to take off the headers that keep sites out of other pages,
+  // so its own browser could show them. On DiceOS websites open in Lens now, a real browser window,
+  // so the desktop doesn't ask: every site keeps its own protection.)
   SH.frames = false;
-  function framesOn() {
-    if (!D.sys || emu() || SH.framesAsked) return;
-    SH.framesAsked = true;
-    SH.ask({ cmd: 'frames', on: true }).then((r) => { SH.frames = !!(r && r.frames); if (!SH.frames) SH.framesAsked = false; D.emit('shield'); });
-  }
+  function framesOn() { /* not any more */ }
   SH.get = (site) => SH.ask({ cmd: 'get', site: site || '' });
   SH.set = (o) => SH.ask(Object.assign({ cmd: 'set' }, o));
   SH.pause = (site) => SH.ask({ cmd: 'pause', site });
@@ -111,7 +108,7 @@
     box.appendChild(hero);
 
     if (ext) {
-      box.appendChild(row('Block ads on websites', 'In SereneTab and every browser window: ads, pop-ups, trackers, Google\'s full-page ads.', sw(ext.on, async (v) => { await SH.set({ on: v }); k.again(); }, 'sh:on', 'Block ads on websites')));
+      box.appendChild(row('Block ads on websites', 'In Lens, and in every website\'s own window: ads, pop-ups, trackers, Google\'s full-page ads.', sw(ext.on, async (v) => { await SH.set({ on: v }); k.again(); }, 'sh:on', 'Block ads on websites')));
       box.appendChild(row('YouTube ads', 'Takes the ads out of YouTube\'s videos and pages. YouTube changes often, so now and then one may get through.', sw(ext.yt, async (v) => { await SH.set({ yt: v }); }, 'sh:yt', 'Block YouTube ads')));
     }
     if (sys && sys.system !== undefined) {
@@ -137,7 +134,7 @@
     if (paused.length) {
       const chips = h('<div class="sh-chips"></div>');
       paused.forEach((s, i) => { const c = h('<button class="b small" data-nav data-key="sh:res' + i + '">' + esc(s) + '<span class="muted">Resume</span></button>'); c.onclick = async () => { await SH.resume(s); k.again(); }; chips.appendChild(c); });
-      const r = row('Paused on', 'Shield lets everything through on these sites. Pause or resume a site from the shield button in SereneTab.', null);
+      const r = row('Paused on', 'Shield lets everything through on these sites. Pause or resume a site from the shield button in Lens.', null);
       r.classList.add('col'); r.appendChild(chips); box.appendChild(r);
     }
     // addresses never blocked

@@ -694,7 +694,7 @@
   }
   function dayKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
-  // ---- SereneTab: the sun and moon over a city ---------------------------------------
+  // ---- Lens: the sun and moon over a city ---------------------------------------
   // Good to about a degree, which is plenty for painting a sky.
   const RAD = Math.PI / 180;
   const days = (d) => d.getTime() / 864e5 - 10957.5; // days since noon, 1 Jan 2000 (UTC)
@@ -729,7 +729,7 @@
     try { return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz }).toLowerCase(); } catch (e) { return ''; }
   }
 
-  // ---- SereneTab: what you typed in the address bar ------------------------------------
+  // ---- Lens: what you typed in the address bar ------------------------------------
   const ENGINES = {
     ddg: { name: 'DuckDuckGo', mark: 'D', c: '#de5833', url: 'https://duckduckgo.com/?q=' },
     google: { name: 'Google', mark: 'G', c: '#4285f4', url: 'https://www.google.com/search?q=' },
@@ -752,13 +752,13 @@
   const OWN_WINDOW = ['google.com', 'youtube.com', 'duckduckgo.com', 'bing.com', 'brave.com', 'github.com', 'gitlab.com', 'x.com', 'twitter.com', 'facebook.com', 'instagram.com',
     'reddit.com', 'amazon.com', 'netflix.com', 'linkedin.com', 'microsoft.com', 'live.com', 'office.com', 'apple.com', 'icloud.com', 'stackoverflow.com', 'discord.com', 'twitch.tv',
     'spotify.com', 'chatgpt.com', 'openai.com', 'claude.ai', 'anthropic.com', 'tiktok.com', 'pinterest.com', 'khanacademy.org', 'quizlet.com', 'instructure.com', 'schoology.com', 'zoom.us', 'paypal.com'];
-  // On DiceOS, Shield lets SereneTab show nearly every site inside its tabs. These still get a window of
+  // On DiceOS, Shield lets Lens show nearly every site inside its tabs. These still get a window of
   // their own: signing in (an account only sticks in a page of its own), and films and music with their
   // copy protection.
   const NEEDS_WINDOW = ['accounts.google.com', 'login.microsoftonline.com', 'login.live.com', 'appleid.apple.com', 'idmsa.apple.com', 'auth0.com', 'okta.com',
     'netflix.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'max.com', 'primevideo.com', 'peacocktv.com', 'paramountplus.com', 'tv.apple.com', 'music.apple.com', 'paypal.com'];
   const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
-  // how to show an address: 'frame' (inside SereneTab) or 'window' (its own window), and the address to use.
+  // how to show an address: 'frame' (inside Lens) or 'window' (its own window), and the address to use.
   // everywhere: Shield is taking off the headers that keep sites out of other pages (DiceOS's desktop)
   function howToShow(url, here, everywhere) {
     let u;
@@ -777,7 +777,7 @@
     if (listed(OWN_WINDOW)) return { how: 'window', url: u.href };
     return { how: 'frame', url: u.href };
   }
-  // ---- SereneTab: history and suggestions -------------------------------------------
+  // ---- Lens: history and suggestions -------------------------------------------
   // the newest visit goes first; the same address only once; at most `max` kept
   function remember(list, entry, max) {
     const out = [entry].concat((list || []).filter((x) => x.url !== entry.url));
@@ -798,7 +798,7 @@
     return out;
   }
 
-  // ---- SereneTab: weather codes (WMO, as Open-Meteo sends them) in words ----------------
+  // ---- Lens: weather codes (WMO, as Open-Meteo sends them) in words ----------------
   function weatherWords(code) {
     const c = +code;
     if (c === 0) return { text: 'Clear', kind: 'clear' };

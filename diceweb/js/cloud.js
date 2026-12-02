@@ -1,4 +1,4 @@
-// Dice Cloud: your notes, Axiom, SereneTab, Dice Home, the Watch list, your desktop
+// Dice Cloud: your notes, Axiom, Lens, Dice Home, the Watch list, your desktop
 // widgets and a few settings, the same on every computer running DiceOS or DiceWeb.
 //
 // Turning it on makes a Dice Cloud code (like 7K2QM-…). Type the same code on
@@ -88,7 +88,7 @@
     },
     axiom: { name: 'Axiom', split: axSplit, items: () => axSplit(D.state.axiom), put: axPut, legacy: () => D.state.axiom || null },
     serenetab: Object.assign(whole(() => pick(D.state.st, ['shortcuts', 'engine', 'city', 'units', 'place', 'note', 'later']), (v) => { D.state.st = Object.assign(D.state.st || {}, v || {}); }),
-      { name: 'SereneTab', legacy: () => pick(D.state.st, ['shortcuts', 'engine', 'city', 'units', 'place', 'note']) }),
+      { name: 'Lens', legacy: () => pick(D.state.st, ['shortcuts', 'engine', 'city', 'units', 'place', 'note']) }),
     home: Object.assign(whole(() => D.state.home || null, (v) => { if (v) D.state.home = v; }), { name: 'Dice Home', legacy: () => D.state.home || null }),
     watch: Object.assign(whole(() => (Array.isArray(D.state.watch) ? D.state.watch : null), (v) => { if (Array.isArray(v)) D.state.watch = v; }), { name: 'The Watch list on DiceTV' }),
     widgets: Object.assign(whole(() => (Array.isArray(D.state.widgets) ? D.state.widgets : null), (v) => { if (Array.isArray(v)) D.state.widgets = v; }), { name: 'Desktop widgets and sticky notes' }),
@@ -108,7 +108,7 @@
     },
   };
   C.SECTIONS = SECTIONS;
-  C.what = 'your files, notes, Axiom, SereneTab, Dice Home, the Watch list, your widgets, your name and the look';
+  C.what = 'your files, notes, Axiom, Lens, Dice Home, the Watch list, your widgets, your name and the look';
   C.shares = (name) => { const c = st(); return !!(SECTIONS[name] && SECTIONS[name].always) || !(c && c.skip && c.skip.includes(name)); };
   C.setShare = function (name, on) {
     const c = st(); if (!c) return;

@@ -177,7 +177,7 @@
         (D.moreDesk || []).forEach((o) => pane.appendChild(row(o.name, o.sub, sw(o.on(), (v) => D.set(o.key, v), 'dk:' + o.key, o.name))));
         pane.appendChild(row('Snap windows', 'Drag a window to an edge or a corner and it fills that part of the screen. Hold the pointer on its maximise button for more layouts.', sw(D.state.snap !== false, (v) => D.set('snap', v), 'dk:snap', 'Snap windows')));
         pane.appendChild(row('Hot corner', 'Push the pointer into the ' + (D.state.deskMac !== false ? 'bottom-left' : 'top-left') + ' corner for the overview of every window.', sw(D.state.hotCorner !== false, (v) => D.set('hotCorner', v), 'dk:hot', 'Hot corner')));
-        pane.appendChild(row('Pick up where you left off', 'Your windows come back where they were when DiceOS starts or restarts (SereneTab keeps its tabs too).', sw(D.state.restoreWins !== false, (v) => D.set('restoreWins', v), 'dk:restore', 'Open my windows again')));
+        pane.appendChild(row('Pick up where you left off', 'Your windows come back where they were when DiceOS starts or restarts (Lens keeps its tabs too).', sw(D.state.restoreWins !== false, (v) => D.set('restoreWins', v), 'dk:restore', 'Open my windows again')));
         // how big the bar on top, the dock and the widgets are (100%: the size they were made at)
         if (D.menubar && D.menubar.setSize) {
           pane.appendChild(h('<h3 style="margin:22px 0 4px">Sizes</h3>'));
@@ -374,7 +374,7 @@
         pane.appendChild(h('<div class="srow" style="display:block"><b>Keys and buttons</b><div class="keys" style="padding:10px 0 0">' + k('a', 'Select') + k('b', 'Back') + k('x', 'More things to do') + k('menu', 'Menu (Ctrl+1 too)') + k('quick', 'Quick access (Ctrl+2 too)') + k('lb', 'Previous tab') + k('rb', 'Next tab') + '</div></div>'));
         const ks = h('<button class="b small" data-nav data-key="pad:keys">' + D.glyph('keys', 2) + 'Show them all</button>');
         ks.onclick = () => D.tools.shortcuts();
-        pane.appendChild(row('Keyboard shortcuts', 'For the desktop, DiceTV, SereneTab and Terminal. Ctrl + / shows them anywhere.', ks));
+        pane.appendChild(row('Keyboard shortcuts', 'For the desktop, DiceTV, Lens and Terminal. Ctrl + / shows them anywhere.', ks));
         if (D.sys) {
           const bt = h('<button class="b small" data-nav data-key="pad:bt">' + D.glyph('bt', 2) + 'Bluetooth</button>');
           bt.onclick = () => show('bt');
@@ -433,7 +433,7 @@
         pane.appendChild(row('Your songs', 'Songs you added to Music.', songs));
         const bk = h('<button class="b small go" data-nav data-key="sto:backup">' + D.glyph('box', 2) + 'Back up</button>');
         bk.onclick = () => D.tools.backup();
-        pane.appendChild(row('Back up', 'Your settings, notes, files, Axiom, SereneTab and Dice Home, in one file' + (D.sys ? ' in your Home folder' : '') + '. Songs and your Dice Cloud code stay out.', bk));
+        pane.appendChild(row('Back up', 'Your settings, notes, files, Axiom, Lens and Dice Home, in one file' + (D.sys ? ' in your Home folder' : '') + '. Songs and your Dice Cloud code stay out.', bk));
         const rs = h('<button class="b small" data-nav data-key="sto:restore">Pick a backup</button>');
         rs.onclick = () => D.tools.restore();
         pane.appendChild(row('Put a backup back', 'Replaces what\'s here with what\'s in the file.', rs));

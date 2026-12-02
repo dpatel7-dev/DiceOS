@@ -1,4 +1,4 @@
-// SereneTab: DiceWeb's web browser, rebuilt in 2.6 to fit more on the screen.
+// Lens: DiceWeb's web browser, rebuilt in 2.6 to fit more on the screen.
 //
 // The tabs live down the left side, so there's room for lots of them (and they
 // fold down to little tiles on a small screen, or with Ctrl+\). One slim bar
@@ -10,7 +10,7 @@
 // shortcuts, "Jump back in" (tabs you closed and places you've been), "Later"
 // (pages you saved to read), what's due today from Axiom, and a note.
 //
-// Pages open inside SereneTab. On DiceOS, Shield takes off the headers that keep
+// Pages open inside Lens. On DiceOS, Shield takes off the headers that keep
 // sites out of other pages (in the desktop's tab only), so nearly every site shows
 // in a tab here; signing in, and films and music, get a window of their own from
 // the desktop's own Chromium (instant, and Super + Esc closes it). On the web, big
@@ -42,17 +42,23 @@
       { name: 'YouTube', url: 'https://www.youtube.com' }, { name: 'GitHub', url: 'https://github.com' }, { name: 'MDN', url: 'https://developer.mozilla.org' },
       { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org' }].filter(Boolean);
   }
-  // a SereneTab window's new tab page (DiceOS gives it SereneTab's settings, nothing else)
-  D.serenePage = !!window.DICE_SERENE || /[?&]serene=1(&|$)/.test(location.search);
+  // Lens's start page on DiceOS: the new tab page in every tab of Lens (the real browser). DiceOS
+  // gives it your name, the look, and the shortcuts you had in SereneTab, nothing else; after that it
+  // keeps its own.
+  const START = window.DICE_LENS || window.DICE_SERENE || null;
+  D.serenePage = !!START || /[?&](lens|serene)=1(&|$)/.test(location.search);
   function settings() {
     const s = D.state.st || (D.state.st = {});
-    const from = window.DICE_SERENE && window.DICE_SERENE.serene;
-    if (from && !settings.took) {
+    const from = START && (START.lens || START.serene);
+    if (START && !settings.took) {
       settings.took = true;
-      if (Array.isArray(from.shortcuts) && from.shortcuts.length) s.shortcuts = from.shortcuts.filter((x) => x && /^https?:/.test(x.url)).slice(0, MAX_KEYS);
-      ['engine', 'city', 'units'].forEach((k) => { if (typeof from[k] === 'string') s[k] = from[k]; });
-      if (window.DICE_SERENE.name) D.state.name = String(window.DICE_SERENE.name).slice(0, 20);
-      if (window.DICE_SERENE.looks) D.state.looks = /^(traced|heaven)$/.test(window.DICE_SERENE.looks) ? 'traced' : 'normal';
+      if (from && !s.seeded) { // (once: from then on, what you change here stays)
+        s.seeded = 1;
+        if (Array.isArray(from.shortcuts) && from.shortcuts.length) s.shortcuts = from.shortcuts.filter((x) => x && /^https?:/.test(x.url)).slice(0, MAX_KEYS);
+        ['engine', 'city', 'units'].forEach((k) => { if (typeof from[k] === 'string') s[k] = from[k]; });
+      }
+      if (START.name) D.state.name = String(START.name).slice(0, 20);
+      if (START.looks) D.state.looks = /^(traced|heaven)$/.test(START.looks) ? 'traced' : 'normal';
     }
     if (!L.ENGINES[s.engine]) s.engine = 'ddg';
     if (!G.Skyline.CITIES[s.city]) s.city = 'newyork';
@@ -129,10 +135,19 @@
     '<circle class="track" cx="50" cy="50" r="46.5"/><circle class="ring" cx="50" cy="50" r="46.5" pathLength="100" transform="rotate(-90 50 50)"/>' +
     '<path class="hh" d="M50 50V27"/><path class="mh" d="M50 50V15"/><path class="sh" d="M50 58V12"/><circle cx="50" cy="50" r="3" class="hub"/></svg>';
 
-  // ---- SereneTab, the browser for everything: D.browse(url) -------------------------------------
+  // ---- Lens, the browser for everything: D.browse(url) -------------------------------------
   const SR = D.serene = { live: 0, site: () => '', reload: () => {}, open: null, page: () => null };
+  // DiceOS itself (not the emulator, and not Lens's own start page): websites open in Lens, the real
+  // browser, a window of its own on top of Dice. Everywhere else, Lens is this page's own browser.
+  D.lensReal = () => !!(D.sys && !D.sys.info.emulated && D.sys.lens && !D.serenePage);
   D.browse = function (url) {
     if (!url) return;
+    if (D.lensReal()) {
+      // on DiceOS: Lens, the real browser, on top of Dice. (A question for Deuce becomes a search.)
+      const q = askOf(url);
+      if (q !== null) url = L.ENGINES.ddg ? L.omni(q, 'ddg').url : 'https://duckduckgo.com/?q=' + encodeURIComponent(q);
+      return D.sys.lens(/^https?:/.test(url) ? url : null);
+    }
     if (SR.open && SR.live > 0) {
       SR.open(url);
       if (D.desk && D.desk.on) { const w = D.desk.wins.filter((x) => x.id === 'browser').pop(); if (w) D.desk.focus(w); } else if (!D.$('#app.running')) D.launch('browser');
@@ -142,13 +157,13 @@
     else window.open(url, '_blank', 'noopener');
   };
   // a question for Deuce, as a page in a tab
-  const askUrl = (q) => 'serene:ask?q=' + encodeURIComponent(q);
-  const askOf = (u) => { const m = /^serene:ask\?q=(.*)$/.exec(u || ''); return m ? decodeURIComponent(m[1]) : null; };
+  const askUrl = (q) => 'lens:ask?q=' + encodeURIComponent(q);
+  const askOf = (u) => { const m = /^(?:lens|serene):ask\?q=(.*)$/.exec(u || ''); return m ? decodeURIComponent(m[1]) : null; };
   const looksLikeQuestion = (v) => /\?\s*$/.test(v) || /^(who|what|whats|when|where|why|how|which|is|are|can|does|do|should|explain|define)\b/i.test(v.trim()) && v.trim().split(/\s+/).length >= 3;
 
   D.register({ id: 'browser', mount(root, ctx) {
     const S = settings();
-    const solo = !!D.serenePage; // a SereneTab window's new tab page on DiceOS: just the page
+    const solo = !!D.serenePage; // a Lens window's new tab page on DiceOS: just the page
     SR.live++;
     root.classList.add('st');
     root.classList.toggle('st-solo', solo);
@@ -188,7 +203,8 @@
     const offs = [];
     // (on DiceOS: a window from the desktop's own Chromium, there straight away; an emulated DiceOS and
     // the web: a new tab)
-    const openOutside = (url) => (D.sys && !D.sys.info.emulated ? D.sys.popup(url, host(url)) : D.sys ? D.sys.open(url) : window.open(url, '_blank', 'noopener'));
+    // (the emulator: its pretend DiceOS opens it; the web: a new tab of your own browser)
+    const openOutside = (url) => (D.sys ? D.sys.open(url) : window.open(url, '_blank', 'noopener'));
     const entry = (t) => (t && t.hist[t.at]) || { how: 'ntp', url: '' };
     const isWeb = (e) => /^https?:/.test((e && e.url) || '');
     // the tabs, kept for next time (private tabs aren't; pinned ones remember they're pinned)
@@ -199,11 +215,11 @@
       S.active = Math.max(0, keep.indexOf(cur));
       D.save();
     };
-    // what a SereneTab window's new tab page shows on DiceOS: your shortcuts, search engine and city
+    // what a Lens window's new tab page shows on DiceOS: your shortcuts, search engine and city
     let shareT = 0;
     const share = () => { if (!D.sys || D.sys.info.emulated) return; clearTimeout(shareT); shareT = setTimeout(() => D.sys.saveSettings({ serene: { shortcuts: S.shortcuts.slice(0, MAX_KEYS), engine: S.engine, city: S.city, units: S.units } }), 1500); };
 
-    // ---- pop-up menus, placed by a button and kept inside SereneTab ----
+    // ---- pop-up menus, placed by a button and kept inside Lens ----
     function popUp(html, at, side) {
       pop.innerHTML = html; pop.hidden = false;
       const rr = root.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
@@ -302,11 +318,11 @@
       if (e.how === 'ntp') { if (ntp.parentNode !== t.el) { t.el.innerHTML = ''; t.el.appendChild(ntp); } fitSky(); }
       // the other half of a split whose page is a new tab: the new tab page can only be in one place
       shown.forEach((x) => { if (x !== t && entry(x).how === 'ntp' && !x.el.firstChild) x.el.innerHTML = '<div class="st-blank st-wash"><p>' + G.sereneSvg(40, 'light') + '<span>New tab. Pick this side to search.</span></p></div>'; });
-      omni.value = e.how === 'ntp' ? '' : e.how === 'ask' ? '?' + (askOf(e.url) || '') : e.how === 'history' ? 'serene:history' : e.url;
+      omni.value = e.how === 'ntp' ? '' : e.how === 'ask' ? '?' + (askOf(e.url) || '') : e.how === 'history' ? 'lens:history' : e.url;
       if (e.how === 'history') historyPage(t.el);
       root.classList.toggle('st-private', !!t.priv);
       paintTabs(); paintNav(); paintZoom(); paintShield(); paintSave(); save();
-      ctx.setTitle(e.how !== 'ntp' ? titleOf(t) + ' — SereneTab' : 'SereneTab');
+      ctx.setTitle(e.how !== 'ntp' ? titleOf(t) + ' — Lens' : 'Lens');
       const row = tlist.querySelector('.st-tab.on'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
     }
     function cycle(d) { const i = tabs.indexOf(cur); select(tabs[(i + d + tabs.length) % tabs.length]); }
@@ -405,11 +421,11 @@
     function go(t, url, opts) {
       opts = opts || {};
       const push = (e) => { t.hist = t.hist.slice(0, t.at + 1); t.hist.push(e); t.at = t.hist.length - 1; };
-      if (url === 'serene:history') { push({ url, how: 'history', title: 'History' }); show(t); return; }
+      if (url === 'lens:history' || url === 'serene:history') { push({ url, how: 'history', title: 'History' }); show(t); return; }
       const q = askOf(url);
       if (q !== null) { push({ url, how: 'ask', title: q, thread: [] }); show(t); return; }
       const how = L.howToShow(url, location.href, !!(D.shield && D.shield.frames));
-      if (solo) { location.href = url; return; } // a SereneTab window's new tab page: the window itself goes there
+      if (solo) { location.href = url; return; } // a Lens window's new tab page: the window itself goes there
       push({ url, how: how.how, show: how.url, video: !!how.video, title: opts.title || host(url) });
       if (!S.noHistory && !t.priv) S.history = L.remember(S.history, { url, title: opts.title || host(url), at: Date.now(), search: !!opts.search }, 300);
       show(t, opts);
@@ -435,7 +451,7 @@
             if (doc) {
               e.title = doc.title || e.title; e.url = w.location.href;
               if (!S.noHistory && !t.priv) { S.history = L.remember(S.history, { url: e.url, title: e.title, at: Date.now() }, 300); D.save(); }
-              if (t === cur) { omni.value = e.url; ctx.setTitle(e.title + ' — SereneTab'); }
+              if (t === cur) { omni.value = e.url; ctx.setTitle(e.title + ' — Lens'); }
               paintTabs();
             }
           } catch (err) { /* another site: we can't read its title */ }
@@ -460,15 +476,15 @@
         if (opts && opts.user) openOutside(e.url);
       }
       if (t === cur) {
-        omni.value = e.how === 'ntp' ? '' : e.how === 'history' ? 'serene:history' : e.how === 'ask' ? '?' + askOf(e.url) : e.url;
+        omni.value = e.how === 'ntp' ? '' : e.how === 'history' ? 'lens:history' : e.how === 'ask' ? '?' + askOf(e.url) : e.url;
         paintNav(); paintZoom(); paintShield(); paintSave();
-        ctx.setTitle(e.how === 'ntp' ? 'SereneTab' : titleOf(t) + ' — SereneTab');
+        ctx.setTitle(e.how === 'ntp' ? 'Lens' : titleOf(t) + ' — Lens');
       }
       paintTabs(); save();
     }
     function visit(text, opts) {
       const v = String(text || '').trim();
-      if (/^serene:\/*history$/i.test(v)) { go(cur, 'serene:history'); return; }
+      if (/^(lens|serene):\/*history$/i.test(v)) { go(cur, 'lens:history'); return; }
       // "?why is the sky blue" asks Deuce, as a page
       if (/^\?\s*\S/.test(v) && D.deuce && D.deuce.answer) { const u = askUrl(v.replace(/^\?\s*/, '')); if (opts && opts.newTab) newTab(u, { after: true }); else go(cur, u); root.focus({ preventScroll: true }); return; }
       // "/dice" means a page on this website
@@ -477,7 +493,7 @@
       const o = { user: true, search: r.search, title: r.search ? '“' + v + '” on ' + L.ENGINES[S.engine].name : null };
       if (opts && opts.newTab) newTab(r.url, Object.assign(o, { after: true }));
       else go(cur, r.url, o);
-      root.focus({ preventScroll: true }); // keep the keys (Ctrl+L, Alt+Left…) with SereneTab
+      root.focus({ preventScroll: true }); // keep the keys (Ctrl+L, Alt+Left…) with Lens
     }
     $('.st-omni').onsubmit = (ev) => { ev.preventDefault(); closeSugg(); visit(omni.value); };
     omni.addEventListener('focus', () => omni.select());
@@ -487,7 +503,7 @@
     const reload = () => { const e = entry(cur); if (e.how === 'ntp') { skyAt = 0; loadWeather(true); } else show(cur); };
     const ACT = {
       back, fwd, reload, new: () => newTab(), priv: () => newTab(null, { priv: true }), reopen: () => reopen(), rail: toggleRail,
-      history: () => newTab('serene:history', { after: true }), save: () => saveLater(cur),
+      history: () => newTab('lens:history', { after: true }), save: () => saveLater(cur),
       split: () => (split ? endSplit() : startSplit()), menu: (b) => moreMenu(b), shield: () => shieldMenu(),
     };
     root.querySelectorAll('[data-a]').forEach((b) => { b.onclick = () => ACT[b.dataset.a](b); });
@@ -509,11 +525,11 @@
       onPick((m) => {
         if (m === 'pin') pinTab(cur);
         else if (m === 'later') saveLater(cur);
-        else if (m === 'key') { S.shortcuts.push({ name: (e.title || host(e.url)).slice(0, 40), url: e.url }); D.save(); share(); paintKeys(); D.toast({ icon: 'link', c: '#3d86d6', title: 'SereneTab', text: 'Added to your new tab page.' }); }
+        else if (m === 'key') { S.shortcuts.push({ name: (e.title || host(e.url)).slice(0, 40), url: e.url }); D.save(); share(); paintKeys(); D.toast({ icon: 'link', c: '#3d86d6', title: 'Lens', text: 'Added to your new tab page.' }); }
         else if (m === 'send') {
           if (!D.cloud.on()) D.ask({ title: 'Send to another computer', text: 'This uses Dice Cloud, which shares between your computers. Turn it on first?', buttons: [{ label: 'Open Dice Cloud', value: true, go: true }, { label: 'Cancel', value: false }] }).then((y) => { if (y) D.launch('cloud'); });
           else D.launch('cloud', { arg: 'send:' + encodeURIComponent(e.url) });
-        } else if (m === 'keep') { S.noHistory = !S.noHistory; D.save(); D.toast({ icon: 'link', c: '#3d86d6', title: 'SereneTab', text: S.noHistory ? 'Sites you visit won\'t be remembered.' : 'SereneTab will remember the sites you visit, on this computer only.' }); }
+        } else if (m === 'keep') { S.noHistory = !S.noHistory; D.save(); D.toast({ icon: 'link', c: '#3d86d6', title: 'Lens', text: S.noHistory ? 'Sites you visit won\'t be remembered.' : 'Lens will remember the sites you visit, on this computer only.' }); }
         else ACT[m]();
       });
     }
@@ -530,7 +546,7 @@
       if (mod && ev.shiftKey && k === 'n') return stop(() => newTab(null, { priv: true }));
       if (mod && ev.shiftKey && k === 't') return stop(() => reopen());
       if (mod && k === 't') return stop(() => newTab());
-      if (mod && k === 'h') return stop(() => newTab('serene:history', { after: true }));
+      if (mod && k === 'h') return stop(() => newTab('lens:history', { after: true }));
       if (mod && k === 'w') return stop(() => closeTab(cur));
       if (mod && k === 'l') return stop(() => omni.focus());
       if (mod && k === 'd') return stop(() => saveLater(cur));
@@ -656,7 +672,7 @@
         const low = q.value.trim().toLowerCase();
         const items = S.history.filter((x) => !low || (x.title || '').toLowerCase().includes(low) || x.url.toLowerCase().includes(low));
         box.innerHTML = '';
-        if (!items.length) { box.innerHTML = '<p class="st-empty">' + (S.history.length ? 'Nothing matches.' : S.noHistory ? 'SereneTab isn\'t remembering sites right now (see the ⋯ menu).' : 'Sites you visit show up here. They stay on this computer.') + '</p>'; return; }
+        if (!items.length) { box.innerHTML = '<p class="st-empty">' + (S.history.length ? 'Nothing matches.' : S.noHistory ? 'Lens isn\'t remembering sites right now (see the ⋯ menu).' : 'Sites you visit show up here. They stay on this computer.') + '</p>'; return; }
         let day = '';
         const today = L.dayKey(new Date());
         items.slice(0, 300).forEach((x) => {
@@ -741,12 +757,22 @@
         '<section class="st-note"><label for="st-note-' + ctx.id + '">Note</label><textarea id="st-note-' + ctx.id + '" data-nav data-key="st:note" placeholder="Anything you want to keep in mind"></textarea></section>' +
       '</div></div>' +
       '<div class="st-city"><button class="st-ic small" data-nav data-key="st:cprev" data-c="-1" aria-label="Previous city">' + icon('back') + '</button><span class="st-cityname"></span><button class="st-ic small" data-nav data-key="st:cnext" data-c="1" aria-label="Next city">' + icon('fwd') + '</button></div></div>');
+    if (solo) {
+      // Lens's start page on DiceOS: Back to Dice (Lens's own extension marks the page, and passes the
+      // press on: a web page can't close the browser itself), and the other ways back
+      const back = h('<div class="st-way" hidden><button class="st-home" data-nav data-key="st:dice" title="Closes Lens. Your tabs are here next time.">' + D.icon('die', null, 2) + '<span>Back to Dice</span></button>' +
+        '<p>or hold <kbd>Esc</kbd> any time</p></div>');
+      back.querySelector('button').onclick = () => { window.dispatchEvent(new CustomEvent('dice-lens-home')); };
+      const mark = () => { back.hidden = document.documentElement.dataset.lens !== '1'; };
+      mark(); setTimeout(mark, 400);
+      ntp.appendChild(back);
+    }
     const canvas = ntp.querySelector('.st-sky'), g = canvas.getContext('2d'), find = ntp.querySelector('.st-find input');
     ntp.querySelector('.st-find').onsubmit = (ev) => { ev.preventDefault(); closeSugg(); const v = find.value; find.value = ''; visit(v); };
     ntp.querySelector('.st-find .st-eng').onclick = (ev) => engineMenu(ev.currentTarget);
     wireSuggest(find);
 
-    // a focus timer on the glass clock: it's the Clock app's timer, so it rings even if SereneTab closes
+    // a focus timer on the glass clock: it's the Clock app's timer, so it rings even if Lens closes
     const T = D.timer || (D.timer = { end: 0, left: 0, total: 0, running: false });
     ntp.querySelector('.st-clock').onclick = () => {
       if (T.running) { T.running = false; T.left = 0; D.S.play('back'); }
@@ -806,9 +832,9 @@
       const seen = new Set(), list = [];
       closed.slice().reverse().forEach((c) => { if (list.length < 3 && isWeb(c) && !seen.has(c.url)) { seen.add(c.url); list.push({ c, url: c.url, title: c.title, meta: 'Closed ' + ago(c.when) }); } });
       S.history.forEach((x) => { if (list.length < 6 && !x.search && !seen.has(x.url)) { seen.add(x.url); list.push({ url: x.url, title: x.title, meta: host(x.url) + ', ' + ago(x.at) }); } });
-      if (!list.length) box.appendChild(h('<p class="st-empty">' + (S.noHistory ? 'SereneTab isn\'t remembering sites right now.' : 'Places you visit show up here, so you can get back to them.') + '</p>'));
+      if (!list.length) box.appendChild(h('<p class="st-empty">' + (S.noHistory ? 'Lens isn\'t remembering sites right now.' : 'Places you visit show up here, so you can get back to them.') + '</p>'));
       list.forEach((x, i) => box.appendChild(listRow('st:j' + i, x, x.meta, () => (x.c ? reopen(x.c) : go(cur, x.url, { user: true, title: x.title })))));
-      const all = box.querySelector('[data-key="st:jall"]'); if (all) all.onclick = () => newTab('serene:history', { after: true });
+      const all = box.querySelector('[data-key="st:jall"]'); if (all) all.onclick = () => newTab('lens:history', { after: true });
     }
     function paintLater() {
       const box = ntp.querySelector('.st-later');
@@ -932,7 +958,7 @@
     }
 
     paintRail(); paintEngine(); greet(); paintKeys(); paintJump(); paintLater(); paintWeather(); paintDue(); loadWeather();
-    // put back the tabs from last time (a SereneTab window's new tab page is only that)
+    // put back the tabs from last time (a Lens window's new tab page is only that)
     const saved = solo ? [''] : (Array.isArray(S.tabs) ? S.tabs.slice(0, 40) : []);
     if (ctx.arg && typeof ctx.arg === 'string' && !solo) saved.push(ctx.arg);
     if (!saved.length) saved.push('');

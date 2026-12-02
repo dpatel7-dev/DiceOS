@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Lens",
+  "version": "1.0.0",
+  "description": "DiceOS's web browser: Back to Dice, and Dice's start page in every new tab.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArjuZ0D0c10qMzAxDTTibCERLz55jailItSS/i0l4FoRH+uP26Vd1CH9rKe9m3nfoVEYwxDTf5X4H3W2zmDk5u2bIdCCCR5284A2u10GGcdcJWMOg7aBOLu4iXpvbHHciZ0h14nopJtp4Wsydk/qHtLuC2b6Ula3SBGzjvFmyovwt0FuI+vObGubd2InQXRTZjVJWV8sHz27BHftqVvpPNyaE9C9mbY32I1hYic7fuWzNJIEHkJk2SxLWcBUVtxVdzEsYHL5cQFf7TPbaGx3GZbTE7q0WXrsEATIGMF/vPWVDmZlQfNbeAXUktQjTfQ3roi6Wn0A/mk18x4l6XPI7VwIDAQAB",
+  "minimum_chrome_version": "111",
+  "background": {
+    "service_worker": "bg.js"
+  },
+  "action": {
+    "default_title": "Back to Dice",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1:7070/*"
+      ],
+      "js": [
+        "home.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

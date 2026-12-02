@@ -2,7 +2,7 @@
 //
 // Ctrl + Space (or the magnifier in the menu bar, the dock, DiceTV's top bar, the Y button, the / key) opens
 // the same search on the desktop and on DiceTV. It finds apps, open windows, settings (with Show me how),
-// things to do, your notes (by what's in them), your calendar and tasks, your files, pages from SereneTab
+// things to do, your notes (by what's in them), your calendar and tasks, your files, pages from Lens
 // (Later and history), things you copied, emoji (":heart"), and it answers on the spot: sums, unit
 // conversions, timers, "dentist friday 3pm" straight onto the calendar, "todo essay due monday" into Axiom.
 // Anything else goes to the web or to Deuce. The best match is always first, with a preview beside it.
@@ -17,7 +17,7 @@
   const GROUPS = {
     answer: ['Answer', '#ff9f43', 'all'], windows: ['Open windows', '#4b7bec', 'apps'], apps: ['Apps', '#4b7bec', 'apps'], settings: ['Settings', '#7c9cff', 'settings'],
     actions: ['Do it', '#2fa59a', 'settings'], notes: ['Notes', '#e8a33a', 'notes'], calendar: ['Calendar', '#d45d9a', 'calendar'], tasks: ['Tasks', '#d4a857', 'calendar'],
-    files: ['Files', '#5aa469', 'files'], pages: ['From SereneTab', '#8a6bd8', 'web'], copied: ['Copied', '#96969f', 'all'], emoji: ['Emoji', '#f2c14e', 'all'],
+    files: ['Files', '#5aa469', 'files'], pages: ['From Lens', '#8a6bd8', 'web'], copied: ['Copied', '#96969f', 'all'], emoji: ['Emoji', '#f2c14e', 'all'],
     recent: ['Recent', '#4b7bec', 'apps'], next: ['Coming up', '#d45d9a', 'calendar'], web: ['The web', '#3a6fd9', 'web'], deuce: ['Deuce', '#9b6bf0', 'all'],
   };
   const desk = () => !!(D.desk && D.desk.on);
@@ -85,7 +85,7 @@
       run: () => D.launch('calendar', { arg: x.cal && x.cal.kind !== 'link' && x.cal.kind !== 'file' ? 'event:' + x.ev.id : 'calendar' }) }));
     const A = D.state.axiom;
     if (A && Array.isArray(A.tasks) && lv.length >= 2) A.tasks.filter((t) => !t.done && words(v).every((w) => t.title.toLowerCase().includes(w))).slice(0, 4).forEach((t) => out.push({ g: 'tasks', name: t.title, sub: 'Due ' + when(new Date(t.due + 'T12:00')), icon: 'bell', task: t, score: t.title.toLowerCase().startsWith(lv) ? 64 : 38, run: () => D.launch('calendar', { arg: 'tasks' }) }));
-    // pages: SereneTab's Later and history
+    // pages: Lens's Later and history
     const st = D.state.st;
     if (st && lv.length >= 2) {
       const seen = new Set(), match = (x) => words(v).every((w) => ((x.title || '') + ' ' + x.url).toLowerCase().includes(w));

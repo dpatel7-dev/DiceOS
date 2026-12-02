@@ -64,7 +64,7 @@
         '<section><h2>Your computers</h2><div class="dca-devs" data-row>' + devs.map(devCard).join('') +
         '<button class="dca-dev dca-add glass" data-nav data-key="dc:add">' + D.glyph('plus', 3) + '<b>Add a computer</b><span>With the short code it shows</span></button></div></section>' +
         '<section><div class="dca-h2"><h2>Dice Drop</h2><button class="b small go" data-nav data-key="dc:send">' + D.glyph('link', 2) + 'Send a link or a note</button></div>' +
-        (inbox.length ? '<div class="dca-drops glass">' + inbox.slice(0, 8).map(drop).join('') + '</div>' : '<p class="muted dca-empty">Links and notes sent here from your other computers show up here, and on DiceTV they pop up as they arrive. From SereneTab, use <b>Send to…</b> in its menu.</p>') + '</section>' +
+        (inbox.length ? '<div class="dca-drops glass">' + inbox.slice(0, 8).map(drop).join('') + '</div>' : '<p class="muted dca-empty">Links and notes sent here from your other computers show up here, and on DiceTV they pop up as they arrive. From Lens, use <b>Send to…</b> in its menu.</p>') + '</section>' +
         '<section><h2>What\'s shared</h2><div class="dca-parts">' + Object.entries(C.SECTIONS).filter(([, S]) => !S.always).map(([n, S]) => '<div class="srow"><div><b>' + esc(S.name) + '</b><span>' + (counts[n] ? (S.whole ? 'Set up here' : counts[n] + (counts[n] === 1 ? ' thing' : ' things') + ' here') : 'Nothing here yet') + '</span></div><button class="switch ' + (C.shares(n) ? 'on' : '') + '" data-nav data-key="dc:part:' + n + '" role="switch" aria-checked="' + C.shares(n) + '" aria-label="Share ' + esc(S.name) + '"></button></div>').join('') + '</div></section>' +
         '<section><h2>Room</h2>' + roomRow('Your files', room ? MB(room.used) + ' of ' + MB(room.quota) : 'Measuring…', 'Photos, songs, videos and documents, locked.', room ? room.used / room.quota : 0) +
         roomRow('Everything else', used ? KB(used) + ' of ' + KB(C.LIMIT) : 'Not measured yet', 'Notes, Axiom, settings and the list of your files. Notes take the most room.', frac) + '</section>' +
@@ -241,7 +241,7 @@
     async function send(to, preset) {
       let what = preset;
       if (!what) {
-        const r = await D.ask({ title: 'Send a link or a note', text: 'A web address opens in SereneTab over there; anything else shows as a note.', input: { label: 'Link or note', placeholder: 'https://… or a few words' }, buttons: [{ label: 'Next', value: true, go: true }, { label: 'Cancel', value: false }] });
+        const r = await D.ask({ title: 'Send a link or a note', text: 'A web address opens in Lens over there; anything else shows as a note.', input: { label: 'Link or note', placeholder: 'https://… or a few words' }, buttons: [{ label: 'Next', value: true, go: true }, { label: 'Cancel', value: false }] });
         const v = r && r.value && r.value.trim();
         if (!v) return;
         const isUrl = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(v) && !/\s/.test(v);

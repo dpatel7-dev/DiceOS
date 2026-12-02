@@ -1,7 +1,7 @@
 // Everything DiceWeb knows about: its own apps, the apps for your computer,
 // and the friends (the mascots). The suite list matches the website's.
 window.CATALOG = {
-  version: '2.9.4',
+  version: '2.10.0',
   site: 'https://djp7.pythonanywhere.com',
 
   // Cubby: DiceWeb's own mascot, a die with feet.
@@ -54,8 +54,8 @@ window.CATALOG = {
       line: 'Notebooks, checklists you tick, headings and links, [[one note to another]], #tags and search. Saved as you type, as files you can open anywhere.', words: 'write text notepad memo markdown checklist list notebook tags' },
     { id: 'files', name: 'Files', kind: 'app', c: '#5aa9e6', who: 'tidy', land: 'autumn', blurb: 'Your folders and files',
       line: 'Your folders and files. On a computer running DiceOS, your real ones, and any USB stick you plug in.', words: 'folders documents finder explorer usb' },
-    { id: 'browser', name: 'SereneTab', kind: 'app', c: '#3d86d6', who: 'scout', land: 'mountains', blurb: 'The web, with a calm new tab',
-      line: 'A web browser with your tabs down the side, so lots of them fit, and a new tab page with a city skyline under its real sky, the weather, your shortcuts and pages saved for later.', words: 'browser web internet chrome website serenetab new tab search home assistant read later reading list' },
+    { id: 'browser', name: 'Lens', kind: 'app', c: '#6b7bd8', who: 'scout', land: 'mountains', blurb: 'The web, in Dice\'s colours',
+      line: 'The web browser. On DiceOS it\'s a real browser on top of Dice, so every site works, signing in and videos too; hold Esc or close the last tab to come back. Every new tab is Dice\'s start page: a city skyline under its real sky, the weather, your shortcuts and pages saved for later.', words: 'browser web internet chrome chromium website lens serenetab new tab search home assistant read later reading list' },
     { id: 'calculator', name: 'Calculator', kind: 'app', c: '#5d6b8a', who: null, land: 'gears', blurb: 'Work out sums',
       line: 'Type a sum or press the keys. It keeps your last few answers.', words: 'calc maths math sum add numbers' },
     { id: 'calendar', name: 'Axiom', kind: 'app', c: '#d4a857', who: null, land: 'paper', blurb: 'A calm planner, with a real calendar',

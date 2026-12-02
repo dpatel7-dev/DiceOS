@@ -7,10 +7,10 @@ An operating system for the Raspberry Pi and for PCs, made of pixel worlds. Your
 ## The Dice family
 
 - **DiceOS**: this, the operating system.
-- **DiceWeb**: the same desktop in a browser tab, with SereneTab (the browser), Axiom (the planner), Music, Notes and a pretend Terminal.
+- **DiceWeb**: the same desktop in a browser tab, with Lens (the browser), Axiom (the planner), Music, Notes and a pretend Terminal.
 - **DiceTV**: big covers you move through with a controller, for a TV. Pick it in Settings, Starting up, or from the app grid.
 - **Dice Home**: for a screen on the wall: a big clock, the weather, the day's Axiom tasks, and buttons for your Home Assistant lights, switches, fans and scenes. Set it up from its Set up button: your Home Assistant address and a long-lived access token. The token is kept in its own file that only DiceOS's helper can read (`/etc/dice/ha-token` beside the settings), and the helper talks to Home Assistant itself, so Home Assistant needs no extra setup.
-- **Dice Cloud**: your notes, Axiom, SereneTab's shortcuts and a few settings, the same on every computer with DiceOS or DiceWeb. Everything is locked with your Dice Cloud code (AES-GCM) before it leaves, so the website only keeps a box it can't open. Turn it on in Settings, Dice Cloud.
+- **Dice Cloud**: your notes, Axiom, Lens's shortcuts and a few settings, the same on every computer with DiceOS or DiceWeb. Everything is locked with your Dice Cloud code (AES-GCM) before it leaves, so the website only keeps a box it can't open. Turn it on in Settings, Dice Cloud.
 - **Dice Emulator**: https://djp7.pythonanywhere.com/dice/try starts DiceOS with your settings on a pretend Pi or PC, in the browser.
 
 ## On a Raspberry Pi

@@ -76,9 +76,10 @@ function view(host) {
   };
 }
 
-// SereneTab on DiceOS shows websites inside its own tabs. Most big sites send a header that says
-// "don't show me inside another page", which used to send them off to a slow window of their own.
-// In the desktop's own tab, and only there, Shield takes those headers off pages shown inside it.
+// DiceWeb's in-page browser shows websites inside its own tabs. Most big sites send a header that says
+// "don't show me inside another page". In the desktop's own tab, and only when it asks, Shield takes
+// those headers off pages shown inside it. (On DiceOS since 2.10, websites open in Lens, a real
+// browser window, so the desktop doesn't ask any more.)
 // (A session rule: it goes when Chromium closes, and the desktop asks again when it starts.)
 const FRAME_RULE = 9000;
 async function frames(tabId, on) {

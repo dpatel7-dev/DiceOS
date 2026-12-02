@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.10.0
+
+- **Lens, the new web browser (it was SereneTab).** Every website opens in Lens: Chromium, in a window of its own on top of Dice, with Dice's colours (`lens-theme/`), Dice's start page in every new tab, Shield, and a Back to Dice button pinned to its bar (`lens/`). Before, the desktop showed sites inside itself, and sent signing in, films and music to a full-screen window from its own Chromium that only Super + Esc could close. Lens keeps the profile SereneTab's windows had, so you stay signed in.
+- **Always a way back to Dice.** Close Lens's last tab or its window (windows on top of Dice draw their own close button now: cage runs without `-d`), press Back to Dice, hold Esc for a moment (new: it closes Lens, a web app's window or a TV app, and only those), Super + Esc, or Home on a remote. Lens keeps your tabs for next time (`--restore-last-session`). Prism finds and closes Lens even if Prism started again while Lens was open.
+- A link opened while Lens is open becomes a new tab in it, straight away.
+- Lens's windows draw with the graphics chip, like the desktop (unless Settings, Screen has it off).
+- `tools/make-lens.js` makes Lens's colours and its mark (a glass lens with the spectrum around its rim). Lens is the default browser (`lens.desktop`, `dice-lens.json`); SereneTab's files go away by themselves.
+- DiceWeb 2.10.0.
+
 ## 2.9.4
 
 - **Check now no longer sits on "Checking…".** Before it even looked for a newer DiceOS, the updater updated every app from the Dice Store, saying nothing, with no time limit, so on a Pi with apps it could look stuck for a long time. Now it says "Looking for a newer DiceOS…" straight away and checks for DiceOS first. The Store's apps are left to the weekly check, which does them last and gives them half an hour at most (the Store has its own Update all).

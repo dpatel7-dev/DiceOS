@@ -577,32 +577,32 @@ class DicedTest(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
-    def test_links_from_other_apps_open_in_serenetab(self):
+    def test_links_from_other_apps_open_in_lens(self):
         sysm = self.srv.system
         c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
         c.request('POST', '/api/browse', body=json.dumps({'url': 'https://example.com/'}), headers={'Host': '127.0.0.1:%d' % self.port, 'X-Dice-Open': 'wrong'})
         r = c.getresponse(); r.read(); c.close()
         self.assertEqual(r.status, 403)
-        q = __import__('queue').Queue()
-        with sysm.remote.lock:
-            sysm.remote.subs.add(q)
+        opened, real = [], sysm.lens
+        sysm.lens = lambda url=None: (opened.append(url), {'ok': True})[1]
         try:
             c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
             c.request('POST', '/api/browse', body=json.dumps({'url': 'https://example.com/a?b=1'}), headers={'Host': '127.0.0.1:%d' % self.port, 'X-Dice-Open': prism.OPEN_TOKEN})
             r = c.getresponse(); out = json.loads(r.read()); c.close()
-            self.assertEqual(out, {'ok': True, 'where': 'serenetab'})
-            self.assertEqual(q.get(timeout=2), {'browse': 'https://example.com/a?b=1'})
+            self.assertEqual(out, {'ok': True})
+            self.assertEqual(opened, ['https://example.com/a?b=1'])
             self.assertFalse(sysm.browse('file:///etc/passwd')['ok'])
             self.assertFalse(sysm.browse('javascript:alert(1)')['ok'])
+            self.assertEqual(len(opened), 1)
         finally:
-            with sysm.remote.lock:
-                sysm.remote.subs.discard(q)
-        # a browser window's new tab page: SereneTab, and no secret in it
-        code, page = self.req('GET', '/?serene=1', token=False)
-        self.assertEqual(code, 200)
-        self.assertIn(b'DICE_SERENE', page)
-        self.assertNotIn(prism.TOKEN.encode(), page)
-        self.assertNotIn(b'DICE_SYS', page)
+            sysm.lens = real
+        # Lens's start page, in every new tab: and no secret in it (the old address still works)
+        for addr in ('/?lens=1', '/?serene=1'):
+            code, page = self.req('GET', addr, token=False)
+            self.assertEqual(code, 200)
+            self.assertIn(b'DICE_LENS', page)
+            self.assertNotIn(prism.TOKEN.encode(), page)
+            self.assertNotIn(b'DICE_SYS', page)
 
     def test_deuce_answers_from_the_web(self):
         d = tempfile.mkdtemp()
@@ -673,21 +673,31 @@ class DicedTest(unittest.TestCase):
         try:
             os.makedirs(os.path.join(etc, 'xdg'))
             with open(os.path.join(etc, 'xdg', 'mimeapps.list'), 'w') as f:
-                f.write('[Default Applications]\nimage/png=photos.desktop\nx-scheme-handler/https=firefox.desktop\n\n[Added Associations]\ntext/plain=edit.desktop\n')
+                f.write('[Default Applications]\nimage/png=photos.desktop\nx-scheme-handler/https=firefox.desktop\nx-scheme-handler/http=serenetab.desktop\n\n[Added Associations]\ntext/plain=edit.desktop\n')
+            for rel in (('usr-share', 'applications', 'serenetab.desktop'), ('chromium', 'policies', 'managed', 'dice-serenetab.json')):
+                os.makedirs(os.path.join(etc, *rel[:-1]), exist_ok=True)
+                open(os.path.join(etc, *rel), 'w').close()
             self.assertTrue(prism.ensure_system_files(etc=etc))
             with open(os.path.join(etc, 'systemd', 'logind.conf.d', 'dice.conf')) as f:
                 self.assertIn('HandlePowerKey=ignore', f.read())
-            # SereneTab is the computer's web browser
-            with open(os.path.join(etc, 'usr-share', 'applications', 'serenetab.desktop')) as f:
-                self.assertIn('bin/dice-open %U', f.read())
-            with open(os.path.join(etc, 'chromium', 'policies', 'managed', 'dice-serenetab.json')) as f:
-                self.assertIn('?serene=1', json.load(f)['NewTabPageLocation'])
+            # Lens is the computer's web browser (and SereneTab's files, from before, are gone)
+            with open(os.path.join(etc, 'usr-share', 'applications', 'lens.desktop')) as f:
+                entry = f.read()
+            self.assertIn('bin/dice-open %U', entry)
+            self.assertIn('Name=Lens', entry)
+            with open(os.path.join(etc, 'chromium', 'policies', 'managed', 'dice-lens.json')) as f:
+                policy = json.load(f)
+            self.assertIn('?lens=1', policy['NewTabPageLocation'])
+            self.assertEqual(policy['ExtensionSettings'][prism.LENS_ID]['toolbar_pin'], 'force_pinned')  # Back to Dice, always there
+            self.assertFalse(os.path.exists(os.path.join(etc, 'usr-share', 'applications', 'serenetab.desktop')))
+            self.assertFalse(os.path.exists(os.path.join(etc, 'chromium', 'policies', 'managed', 'dice-serenetab.json')))
             with open(os.path.join(etc, 'xdg', 'mimeapps.list')) as f:
                 mime = f.read()
             self.assertIn('image/png=photos.desktop', mime)              # yours stay
             self.assertIn('text/plain=edit.desktop', mime)
-            self.assertIn('x-scheme-handler/https=serenetab.desktop', mime)
-            self.assertIn('x-scheme-handler/http=serenetab.desktop', mime)
+            self.assertIn('x-scheme-handler/https=lens.desktop', mime)
+            self.assertIn('x-scheme-handler/http=lens.desktop', mime)
+            self.assertNotIn('serenetab', mime)
             self.assertNotIn('firefox', mime)
             self.assertEqual(mime.count('[Default Applications]'), 1)
             self.assertFalse(prism.ensure_system_files(etc=etc))  # already there
@@ -927,6 +937,130 @@ class WatchdogTest(unittest.TestCase):
         self.assertIn('WatchdogSec=', unit)
         self.assertIn('Restart=always', unit)
         self.assertIn('StartLimitIntervalSec=0', unit)
+
+
+class LensTest(unittest.TestCase):
+    """Lens, DiceOS's web browser: Chromium on top of Dice, with sure ways back."""
+    REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+
+    def fake(self, running=False):
+        home = tempfile.mkdtemp()
+        launched = []
+
+        class Apps:
+            def running_kind(self, kind):
+                return running and kind == 'lens'
+
+            def launch(self, args, name, kind, key, watch=0.0, track=True):
+                launched.append({'args': args, 'kind': kind, 'track': track})
+                return {'ok': True}
+        me = __import__('types').SimpleNamespace(apps=Apps(), settings_path=os.path.join(home, 'settings.json'))
+        me.chromium = lambda: ('/usr/bin/chromium', 'root', {'HOME': home}, home)
+        me.lens = lambda url=None: prism.System.lens(me, url)
+        return me, launched, home
+
+    def test_opens_with_your_tabs_and_hands_over_new_ones(self):
+        me, launched, home = self.fake()
+        self.assertEqual(prism.System.lens(me, 'https://example.com/'), {'ok': True})
+        a = launched[-1]
+        self.assertEqual((a['kind'], a['track']), ('lens', True))
+        self.assertIn('--user-data-dir=%s/.config/dice/browser' % home, a['args'])   # SereneTab's profile: still signed in
+        self.assertIn('--restore-last-session', a['args'])
+        self.assertEqual(a['args'][-1], 'https://example.com/')
+        exts = next(x for x in a['args'] if x.startswith('--load-extension='))
+        for e in ('shield', 'lens', 'lens-theme'):
+            self.assertIn(os.sep + e, exts)
+        self.assertNotIn('--kiosk', a['args'])                                       # a real browser, with a way out
+        self.assertNotIn('--app', ' '.join(a['args']))
+        # open already: the address goes to it as a new tab (and that little process isn't "on top")
+        me, launched, home = self.fake(running=True)
+        prism.System.lens(me, 'https://example.org/')
+        self.assertEqual((launched[-1]['track'], launched[-1]['args'][-1]), (False, 'https://example.org/'))
+        self.assertNotIn('--restore-last-session', launched[-1]['args'])
+        self.assertFalse(prism.System.lens(me, 'file:///etc/passwd')['ok'])
+
+    def test_websites_open_in_lens_and_tv_apps_full_screen(self):
+        me, launched, home = self.fake()
+        prism.System.open_url(me, 'https://www.youtube.com/watch?v=x')
+        self.assertEqual(launched[-1]['kind'], 'lens')                                # not a window with no way out
+        prism.System.open_url(me, 'https://www.netflix.com/', full=True, name='Netflix')
+        tv = launched[-1]
+        self.assertEqual(tv['kind'], 'tvapp')
+        self.assertIn('--kiosk', tv['args'])
+        self.assertIn('--user-data-dir=%s/.config/dice/apps/www.netflix.com' % home, tv['args'])
+        prism.System.open_url(me, 'https://play.geforcenow.com/', app=True)
+        self.assertIn('--app=https://play.geforcenow.com/', launched[-1]['args'])
+        self.assertEqual(launched[-1]['kind'], 'web')
+
+    def test_its_own_settings(self):
+        d = tempfile.mkdtemp()
+        profile = os.path.join(d, '.config', 'dice', 'browser')
+        self.assertTrue(prism.lens_prefs(profile, os.path.join(d, 'Downloads')))
+        with open(os.path.join(profile, 'Default', 'Preferences')) as f:
+            prefs = json.load(f)
+        self.assertTrue(prefs['browser']['custom_chrome_frame'])                      # its own close button
+        self.assertEqual(prefs['session']['restore_on_startup'], 1)
+        self.assertEqual(prefs['download']['default_directory'], os.path.join(d, 'Downloads'))
+        # what you've changed stays
+        prefs['browser']['custom_chrome_frame'] = False
+        with open(os.path.join(profile, 'Default', 'Preferences'), 'w') as f:
+            json.dump(prefs, f)
+        self.assertFalse(prism.lens_prefs(profile, os.path.join(d, 'Downloads')))
+        with open(os.path.join(profile, 'Default', 'Preferences')) as f:
+            self.assertFalse(json.load(f)['browser']['custom_chrome_frame'])
+
+    def test_holding_esc_goes_back_to_dice(self):
+        ev = lambda code, value: struct.pack('llHHi', 0, 0, 1, code, value)  # noqa: E731
+        for kind, want in (('lens', 1), ('tvapp', 1), ('app', 0)):
+            hits = []
+            keys = prism.PowerKeys(lambda e: None, home=lambda: hits.append('home') or True, front=lambda: {'kind': kind})
+            keys.handle(ev(1, 1))
+            keys.esc_at -= 1.0                      # (a second later)
+            keys.handle(ev(1, 2) + ev(1, 2) + ev(1, 0))
+            self.assertEqual(len(hits), want, kind)  # once, and not from other apps (a game may want Esc held)
+        # a quick press is just Esc
+        hits = []
+        keys = prism.PowerKeys(lambda e: None, home=lambda: hits.append('home') or True, front=lambda: {'kind': 'lens'})
+        keys.handle(ev(1, 1) + ev(1, 0))
+        self.assertEqual(hits, [])
+        # held and let go late, with no repeats from the keyboard
+        keys.handle(ev(1, 1))
+        keys.esc_at -= 1.0
+        keys.handle(ev(1, 0))
+        self.assertEqual(hits, ['home'])
+
+    def test_finds_lens_open_from_before(self):
+        # Prism started again while Lens was open: Home, Super + Esc and holding Esc still close it
+        home, proc = tempfile.mkdtemp(), tempfile.mkdtemp()
+        for pid, args in ((40, ['chromium', '--user-data-dir=%s/.config/dice/shell' % home, '--kiosk']),            # the desktop
+                          (41, ['chromium', '--user-data-dir=%s/.config/dice/browser' % home, 'https://a']),        # Lens
+                          (42, ['chromium', '--type=renderer', '--user-data-dir=%s/.config/dice/browser' % home]),  # a part of it
+                          (43, ['chromium', '--user-data-dir=%s/.config/dice/apps/www.netflix.com' % home])):       # a TV app
+            os.makedirs(os.path.join(proc, str(pid)))
+            with open(os.path.join(proc, str(pid), 'cmdline'), 'wb') as f:
+                f.write(b'\0'.join(a.encode() for a in args) + b'\0')
+        self.assertEqual(prism.chromium_windows(home, proc), [41, 43])
+
+    def test_the_extension_and_colours(self):
+        import base64
+        import hashlib
+        with open(os.path.join(self.REPO, 'lens', 'manifest.json')) as f:
+            m = json.load(f)
+        der = base64.b64decode(m['key'])
+        self.assertEqual(''.join(chr(ord('a') + int(c, 16)) for c in hashlib.sha256(der).hexdigest()[:32]), prism.LENS_ID)
+        self.assertEqual(m['action']['default_title'], 'Back to Dice')
+        for f in ('bg.js', 'home.js', 'icons/16.png', 'icons/128.png'):
+            self.assertTrue(os.path.isfile(os.path.join(self.REPO, 'lens', f)), f)
+        with open(os.path.join(self.REPO, 'lens-theme', 'manifest.json')) as f:
+            self.assertIn('theme', json.load(f))
+        self.assertFalse(os.path.exists(os.path.join(self.REPO, 'serenetab-theme')))
+
+    def test_windows_draw_their_own_close_button(self):
+        with open(os.path.join(self.REPO, 'system', 'dice-session@.service')) as f:
+            unit = f.read()
+        line = next(l for l in unit.splitlines() if l.startswith('ExecStart='))
+        self.assertIn('cage -s --', line)
+        self.assertNotIn(' -d ', line)
 
 
 class UpdateTest(unittest.TestCase):

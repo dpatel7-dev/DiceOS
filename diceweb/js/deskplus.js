@@ -400,7 +400,7 @@
     }
     if (w.type === 'shield') {
       const SH = D.shield, s = SH && SH.available() ? await SH.get().catch(() => null) : null;
-      body.innerHTML = s ? '<div class="dw-shield">' + SH.art(s.on !== false, 40) + '<div><b class="dw-big">' + (s.today || 0).toLocaleString() + '</b><span>ads and trackers kept out today</span></div></div>' + (s.week ? SH.weekBars(s.week) : '') : '<span>Shield blocks ads on DiceOS and in SereneTab. Turn it on in Settings, Shield.</span>';
+      body.innerHTML = s ? '<div class="dw-shield">' + SH.art(s.on !== false, 40) + '<div><b class="dw-big">' + (s.today || 0).toLocaleString() + '</b><span>ads and trackers kept out today</span></div></div>' + (s.week ? SH.weekBars(s.week) : '') : '<span>Shield blocks ads on DiceOS and in Lens. Turn it on in Settings, Shield.</span>';
       body.onclick = () => D.launch('settings', { arg: 'shield' });
     }
     if (w.type === 'week') {

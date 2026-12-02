@@ -1,4 +1,4 @@
-/* DiceWeb 2.3: Shield, Deuce for PC, SereneTab's new parts, Modes, Routines, Your week,
+/* DiceWeb 2.3: Shield, Deuce for PC, Lens's new parts, Modes, Routines, Your week,
    and the start-up and power screens. The same glass as everywhere else; each thing
    gets a blend of two or three colours of its own, never just one. */
 
@@ -31,7 +31,7 @@
 .sh-allow input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--soft); }
 @media (max-width: 760px) { .sh-hero { grid-template-columns: auto 1fr; } .sh-week { grid-column: 1 / -1; } }
 
-/* (SereneTab's styles all live in serenetab.css since 2.6) */
+/* (Lens's styles all live in lens.css; it was SereneTab before 2.10) */
 
 /* ---------------------------------------------------------------- Deuce for PC */
 .dp { position: fixed; z-index: 80; width: min(430px, calc(100vw - 24px)); height: min(680px, calc(100vh - 110px)); display: grid; grid-template-rows: auto auto 1fr auto;

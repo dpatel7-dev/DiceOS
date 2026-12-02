@@ -212,7 +212,7 @@
     phase('think');
     let it;
     const ctx = { inputs: Object.values(D.state.inputNames || {}) };
-    // the apps that are really here, by name ("open serenetab", "open hum")
+    // the apps that are really here, by name ("open lens", "open hum")
     if (B.learnApps) B.learnApps(D.all().filter((a) => !a.suite || a.os).map((a) => ({ id: a.id, name: a.name, also: (a.id === 'browser' ? ['browser', 'web browser', 'internet', 'the internet', 'web'] : []).concat(a.id === 'calendar' ? ['calendar', 'planner'] : [], a.id === 'hum' ? ['music', 'songs'] : []) })));
     try { it = B.understand(text, new Date(), ctx); } catch (e) { it = { kind: 'unknown', q: text }; }
     // two or more things at once, each one Deuce knows: do them in turn
@@ -620,7 +620,7 @@
       const SH = D.shield;
       if (!SH || !SH.available()) return say('Shield, the ad blocker, comes with DiceOS.');
       if (it.act === 'count') { const s = await SH.get(); return say(s ? 'Shield kept out ' + Number(s.today).toLocaleString() + ' ads and trackers today, ' + Number(Object.values(s.week || {}).reduce((a, b) => a + b, 0)).toLocaleString() + ' this week.' : 'Shield is blocking ads for every app on this computer.', card('', '', [{ label: 'Shield settings', icon: 'shield', go: true, run: () => { DU.hide(); D.launch('settings', { arg: 'shield' }); } }])); }
-      if (it.act === 'pause') { const site = D.serene && D.serene.site(); if (!site) return say('Open the site in SereneTab first, then ask me.'); await SH.pause(site); if (D.serene.reload) D.serene.reload(); return done('Shield is paused on ' + site + '.'); }
+      if (it.act === 'pause') { const site = D.serene && D.serene.site(); if (!site) return say('Open the site in Lens first, then ask me.'); await SH.pause(site); if (D.serene.reload) D.serene.reload(); return done('Shield is paused on ' + site + '.'); }
       await SH.set({ on: it.act === 'on' });
       if (D.sys && !D.sys.info.emulated) await SH.systemSet({ system: it.act === 'on' });
       return done(it.act === 'on' ? 'Shield is on. Ads are blocked.' : 'Shield is off.');
@@ -637,7 +637,7 @@
       if (!r || !r.ok) return say((r && r.error) || 'I couldn\'t look that up just now.', card('', '', [{ label: 'Search the web', icon: 'search', go: true, run: () => DO.web({ q: it.q }) }]));
       const plain = r.answer.replace(/\s*\[\d+\]/g, '').replace(/\n+/g, ' ');
       const short = plain.length > 300 ? plain.slice(0, 300).replace(/\s+\S*$/, '') + '…' : plain;
-      return say(short, card('', 'From ' + r.sources.slice(0, 3).map((s) => s.site).join(', '), [{ label: 'Read more', icon: 'link', go: true, run: () => { DU.hide(); D.browse('serene:ask?q=' + encodeURIComponent(it.q)); } }, { label: 'OK', run: () => DU.hide() }]));
+      return say(short, card('', 'From ' + r.sources.slice(0, 3).map((s) => s.site).join(', '), [{ label: 'Read more', icon: 'link', go: true, run: () => { DU.hide(); D.browse('lens:ask?q=' + encodeURIComponent(it.q)); } }, { label: 'OK', run: () => DU.hide() }]));
     },
     // ---- Oops, Lookouts, Show me how, Roll for it, Float, Fridge notes ----
     oops: (it) => {
@@ -660,7 +660,7 @@
       if (!r.ok) {
         return say({
           town: 'Which town should I watch the sky in? Say "remember that I live in" and your town, then ask again.',
-          nopage: 'Open the page in SereneTab first, then ask me again. Or say the site, like "tell me when example.com changes".',
+          nopage: 'Open the page in Lens first, then ask me again. Or say the site, like "tell me when example.com changes".',
           dice: 'Watching web pages needs DiceOS: it reads them for me. In a browser I can watch games, the weather and the internet.',
           full: 'I\'m already keeping an eye on 12 things. Say "stop watching" and one of them first.',
           online: 'You\'re online right now.',

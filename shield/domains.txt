@@ -1,7 +1,7 @@
 # Shield's own list: addresses that only serve ads, pop-ups and trackers.
 # One address per line. Lines starting with # are notes.
 #
-# In SereneTab and Chromium (the extension in shield/), each address also covers
+# In Lens and Chromium (the extension in shield/), each address also covers
 # everything under it (ads.example.com is blocked by example.com). The whole-computer
 # part (the hosts file) only blocks an address exactly as written, so the busiest
 # ones are listed with their parts too. On DiceOS this list is joined by a much bigger

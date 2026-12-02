@@ -1,5 +1,5 @@
 // Weather: right now, the next twelve hours and the week ahead, for your town
-// (the same town as DiceTV's Today row, Dice Home and SereneTab). Big enough to
+// (the same town as DiceTV's Today row, Dice Home and Lens). Big enough to
 // read from the sofa, and every day is a button you can move between with a
 // remote. From Open-Meteo, which needs no account.
 (function () {
@@ -51,7 +51,7 @@
     async function load() {
       const p = place();
       if (!p) {
-        inner.innerHTML = '<div class="wx-empty"><h2>Where are you?</h2><p>Add your town once. DiceTV, Dice Home and SereneTab use it too.</p><button class="b go" data-nav data-key="wx:add" data-first>Add your town</button></div>';
+        inner.innerHTML = '<div class="wx-empty"><h2>Where are you?</h2><p>Add your town once. DiceTV, Dice Home and Lens use it too.</p><button class="b go" data-nav data-key="wx:add" data-first>Add your town</button></div>';
         inner.querySelector('button').onclick = change;
         if (ctx.mode === 'run') setTimeout(() => D.nav.first(root), 30);
         return;

@@ -695,6 +695,8 @@
   } };
   D.launch = function (id, opts) {
     opts = opts || {};
+    // on DiceOS, Lens is the real browser: a window of its own on top of Dice
+    if (id === 'browser' && D.lensReal && D.lensReal()) { D.touch(id); return D.sys.lens(typeof opts.arg === 'string' && /^https?:/.test(opts.arg) ? opts.arg : null); }
     const isWeb = id.startsWith('web:');
     const app = isWeb ? D.app(id.slice(4)) : D.app(id);
     if (!app) return;
@@ -783,6 +785,7 @@
   D.on('desk', (on) => { if (on && D.pip()) D.closeApp(true); }); // the desktop has its own windows
   D.suspend = function () {
     if (!Run.cur || !$('#app').classList.contains('running')) return;
+    if (D.serenePage) return; // Lens's start page is only the page: there's no Dice behind it in this tab
     accountPlay();
     $('#app').classList.remove('running');
     Hero.paused = false;
@@ -793,9 +796,9 @@
     Shell.go('home', null, { root: true, quiet: true });
     Hero.set(Run.cur.app);
   };
-  D.suspendIfRunning = () => { if (Run.cur && $('#app').classList.contains('running')) { accountPlay(); $('#app').classList.remove('running'); Hero.paused = false; if (Run.cur.inst.pause) Run.cur.inst.pause(); } };
+  D.suspendIfRunning = () => { if (D.serenePage) return; if (Run.cur && $('#app').classList.contains('running')) { accountPlay(); $('#app').classList.remove('running'); Hero.paused = false; if (Run.cur.inst.pause) Run.cur.inst.pause(); } };
   D.closeApp = function (quiet) {
-    if (!Run.cur) return;
+    if (!Run.cur || D.serenePage) return;
     accountPlay();
     try { if (Run.cur.inst.unmount) Run.cur.inst.unmount(); } catch (e) { console.error(e); }
     const was = Run.cur;
@@ -1068,7 +1071,7 @@
     Hero.set(D.app(D.state.recent[0] || 'hum'));
     Shell.go('home', null, { root: true, quiet: true });
     requestAnimationFrame(loop);
-    // a SereneTab window's new tab page on DiceOS: only SereneTab, straight away
+    // a Lens window's new tab page on DiceOS: only Lens, straight away
     if (D.serenePage) { document.documentElement.classList.add('serene-page'); document.title = 'New tab'; D.boot('off'); D.launch('browser'); return; }
     // a link can ask for a place to start, just this once: ?start=tv, ?start=home, ?open=settings:cloud
     const q = new URLSearchParams(location.search), want = q.get('start'), open = q.get('open');

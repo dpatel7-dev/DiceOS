@@ -270,18 +270,13 @@
   }
   const appIcons = new Map();
   G.TILES = TILES;
-  // ---- SereneTab's mark: a little cube with arrows out along its three edges -------------
-  // (shapes in a 64 x 64 box; drawn as an SVG for pages and onto canvas for app icons)
-  const SERENE = [
-    ['top', 'M32 17L46 25L32 33L18 25Z'], ['left', 'M18 25L32 33L32 49L18 41Z'], ['right', 'M32 33L46 25L46 41L32 49Z'],
-    ['up', 'M30.5 17.5L33.5 17.5L33.5 10.5L30.5 10.5ZM27 11L37 11L32 3Z'],
-    ['west', 'M18.74 42.3L17.26 39.7L10.32 43.67L11.8 46.27ZM4.98 48.44L13.29 48.88L8.83 41.06Z'],
-    ['east', 'M45.26 42.3L46.74 39.7L53.68 43.67L52.2 46.27ZM59.02 48.44L50.71 48.88L55.17 41.06Z'],
-  ];
-  const SERENE_INK = {
-    tile: { top: '#ffffff', left: 'rgba(255,255,255,.78)', right: 'rgba(255,255,255,.52)', up: '#ffd66e', west: '#ff9d87', east: '#80f0c6' },
-    light: { top: '#e4f0ff', left: '#9fc6f3', right: '#5c97dc', up: '#f0b02c', west: '#ec6a55', east: '#28b884' },
-    dark: { top: '#eef5ff', left: '#a9cdf6', right: '#6aa3e6', up: '#ffd66e', west: '#ff9d87', east: '#80f0c6' },
+  // ---- Lens's mark: a round glass lens with the spectrum around its rim -------------------
+  // (the same as Lens's own icon in DiceOS, made by DiceOS's tools/make-lens.js)
+  const LENS_HUES = ['#ff7060', '#ffb840', '#78d678', '#48b4f0', '#8c78fa', '#ec68c8'];
+  const LENS_INK = {
+    tile: { glass: ['rgba(255,255,255,.96)', 'rgba(214,226,250,.9)'], edge: 'rgba(255,255,255,.55)' },
+    light: { glass: ['#f6f9ff', '#cedcf6'], edge: 'rgba(40,50,90,.18)' },
+    dark: { glass: ['#e8eeff', '#9fb2dc'], edge: 'rgba(255,255,255,.25)' },
   };
   // Axiom's mark: a cube cut into three slabs, orange, dark, orange, seen from above
   G.drawAxiom = function (g, x, y, size) {
@@ -336,17 +331,46 @@
     c.className = 'appicon';
     return c;
   };
-  G.sereneSvg = function (size, look) {
-    const ink = SERENE_INK[look || 'light'];
-    return '<svg class="serene" width="' + size + '" height="' + size + '" viewBox="0 0 64 64" aria-hidden="true"><g transform="translate(0 6)">' +
-      SERENE.map(([k, d]) => '<path d="' + d + '" fill="' + ink[k] + '"/>').join('') + '</g></svg>';
+  // (rim: 36 short arcs, each its own hue, going round from the top)
+  const lensHue = (t) => {
+    const f = (((t % 1) + 1) % 1) * LENS_HUES.length, i = Math.floor(f), a = LENS_HUES[i], b = LENS_HUES[(i + 1) % LENS_HUES.length], k = f - i;
+    const n = (c, j) => parseInt(c.slice(1 + j * 2, 3 + j * 2), 16);
+    return 'rgb(' + [0, 1, 2].map((j) => Math.round(n(a, j) + (n(b, j) - n(a, j)) * k)).join(',') + ')';
   };
-  G.drawSerene = function (g, x, y, size, look) {
-    const ink = SERENE_INK[look || 'tile'];
-    g.save(); g.translate(x, y); g.scale(size / 64, size / 64); g.translate(0, 6);
-    for (const [k, d] of SERENE) { g.fillStyle = ink[k]; g.fill(new Path2D(d)); }
+  G.lensSvg = function (size, look) {
+    const ink = LENS_INK[look || 'light'], id = 'lensg-' + (look || 'light'), N = 36, R = 26.5, W = 7;
+    let rim = '';
+    for (let i = 0; i < N; i++) {
+      const a0 = (i / N) * 2 * Math.PI - 0.01, a1 = ((i + 1) / N) * 2 * Math.PI + 0.01;
+      const p = (a) => (32 + R * Math.sin(a)).toFixed(2) + ' ' + (32 - R * Math.cos(a)).toFixed(2);
+      rim += '<path d="M' + p(a0) + 'A' + R + ' ' + R + ' 0 0 1 ' + p(a1) + '" stroke="' + lensHue((i + 0.5) / N) + '"/>';
+    }
+    return '<svg class="lens" width="' + size + '" height="' + size + '" viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="' + id + '" cx=".4" cy=".36" r=".7">' +
+      '<stop offset="0" stop-color="' + ink.glass[0] + '"/><stop offset="1" stop-color="' + ink.glass[1] + '"/></radialGradient></defs>' +
+      '<circle cx="32" cy="32" r="' + (R - W / 2 + 0.4) + '" fill="url(#' + id + ')"/><g fill="none" stroke-width="' + W + '">' + rim + '</g>' +
+      '<circle cx="32" cy="32" r="' + (R + W / 2) + '" fill="none" stroke="' + ink.edge + '" stroke-width=".8"/>' +
+      '<ellipse cx="24.5" cy="23" rx="7" ry="4.6" transform="rotate(-35 24.5 23)" fill="#fff" opacity=".85"/></svg>';
+  };
+  G.drawLens = function (g, x, y, size, look) {
+    const ink = LENS_INK[look || 'tile'], k = size / 64, cx = x + 32 * k, cy = y + 32 * k, R = 26.5 * k, W = 7 * k;
+    g.save();
+    const glass = g.createRadialGradient(x + 25.6 * k, y + 23 * k, 0, cx, cy, R);
+    glass.addColorStop(0, ink.glass[0]); glass.addColorStop(1, ink.glass[1]);
+    g.fillStyle = glass; g.beginPath(); g.arc(cx, cy, R - W / 2 + 0.4 * k, 0, 2 * Math.PI); g.fill();
+    g.shadowColor = 'transparent';
+    g.lineWidth = W;
+    const N = 72;
+    for (let i = 0; i < N; i++) {
+      g.strokeStyle = lensHue((i + 0.5) / N);
+      g.beginPath(); g.arc(cx, cy, R, (i / N) * 2 * Math.PI - Math.PI / 2 - 0.01, ((i + 1) / N) * 2 * Math.PI - Math.PI / 2 + 0.01); g.stroke();
+    }
+    g.lineWidth = 0.8 * k; g.strokeStyle = ink.edge; g.beginPath(); g.arc(cx, cy, R + W / 2, 0, 2 * Math.PI); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.ellipse(x + 24.5 * k, y + 23 * k, 7 * k, 4.6 * k, -35 * Math.PI / 180, 0, 2 * Math.PI); g.fill();
     g.restore();
   };
+  // (its old names, for anything that still asks for Lens's mark)
+  G.sereneSvg = G.lensSvg;
+  G.drawSerene = G.drawLens;
   G.appIcon = function (id, size, c) {
     const dpr = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
     const day = new Date().getDate();
@@ -370,9 +394,9 @@
       G.drawAxiom(g, S * 0.15, S * 0.12, S * 0.7);
       g.shadowColor = 'transparent';
     } else if (id === 'browser') {
-      // SereneTab's mark, drawn smooth (it's a logo, not a picture)
+      // Lens's mark, drawn smooth (it's a logo, not a picture)
       g.shadowColor = 'rgba(0,0,0,.18)'; g.shadowOffsetY = Math.max(1, S * 0.02); g.shadowBlur = S * 0.03;
-      G.drawSerene(g, S * 0.13, S * 0.1, S * 0.74, 'tile');
+      G.drawLens(g, S * 0.13, S * 0.13, S * 0.74, 'tile');
       g.shadowColor = 'transparent';
     } else if (id === 'gaming') {
       const n = Math.round(S * 0.7), d = G.die(Math.max(16, Math.min(64, Math.round(n / dpr))), null, { key: 'appicon', outline: [70, 70, 82] });

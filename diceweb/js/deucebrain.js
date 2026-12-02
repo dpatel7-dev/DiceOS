@@ -110,7 +110,7 @@
     ['fubo|fubo tv', 'fubo'], ['sling|sling tv', 'sling'], ['directv stream|directv|direct tv', 'directv'], ['nba league pass|league pass', 'nba'], ['nfl plus', 'nfl'], ['mlb tv', 'mlb'],
   ].map(([words, id]) => ({ re: new RegExp('^(?:the )?(' + words + ')(?: app)?$'), id }));
   // Dice's own apps by their names, learned from the apps that are really there (deuce.js tells
-  // the brain at start-up), so "open serenetab", "open hum" and new apps all work without a list here
+  // the brain at start-up), so "open lens", "open hum" and new apps all work without a list here
   let learned = [];
   function learnApps(list) {
     learned = (list || []).filter((a) => a && a.id && a.name).map((a) => ({ id: a.id, names: [a.name].concat(a.also || []).map((n) => clean(n)).filter(Boolean) }));

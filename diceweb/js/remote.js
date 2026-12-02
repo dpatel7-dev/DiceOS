@@ -291,7 +291,7 @@
       if (ev.down !== false && D.sys.hasPopup()) { D.sys.closePopup(); R.ateHome = true; return; }
       if (ev.down === false && R.ateHome) { R.ateHome = false; return; }
     }
-    // a link from another app on DiceOS (dice-open): it opens in SereneTab
+    // a link from another app on DiceOS (dice-open): it opens in Lens
     if (typeof ev.browse === 'string') { if (D.asleep) D.wake(); if (D.browse) D.browse(ev.browse); return; }
     if (ev.a && 'down' in ev) return held(ev);
     if (!ev.a) return;

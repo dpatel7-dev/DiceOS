@@ -10,7 +10,7 @@
   const timeNow = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
   const dateNow = () => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 
-  // ---- the weather, shared with Dice Home and SereneTab ------------------------------------
+  // ---- the weather, shared with Dice Home and Lens ------------------------------------
   const place = () => (D.state.home && D.state.home.place) || (D.state.st && D.state.st.place) || null;
   const units = () => (D.state.st && D.state.st.units) || (/^en-US$/i.test(navigator.language || '') ? 'f' : 'c');
   let wx = null, wxAt = 0, wxBusy = false;
@@ -25,7 +25,7 @@
     return wx;
   }
   TV.askTown = async function () {
-    const r = await D.ask({ title: 'Your town', text: 'For the weather here, in Dice Home and in SereneTab.', input: { label: 'Town or city', placeholder: 'Town or city', value: (place() || {}).name || '' }, buttons: [{ label: 'Save', value: true, go: true }, { label: 'Cancel', value: false }] });
+    const r = await D.ask({ title: 'Your town', text: 'For the weather here, in Dice Home and in Lens.', input: { label: 'Town or city', placeholder: 'Town or city', value: (place() || {}).name || '' }, buttons: [{ label: 'Save', value: true, go: true }, { label: 'Cancel', value: false }] });
     const q = r && r.value && r.value.trim();
     if (!q) return;
     try {
@@ -460,7 +460,7 @@
     if ((key.startsWith('ch:') || key.startsWith('an:')) && D.watch) return D.watch.spot(key);
     const k = key.slice(3);
     if (k === 'time') return { kick: 'Today', name: timeNow(), line: dateNow() + '.' };
-    if (k === 'wx') { const p = place(); return p && wx ? { kick: 'Weather in ' + p.name, name: wx.t + '° and ' + wx.words.text.toLowerCase(), line: 'High ' + wx.hi + '°, low ' + wx.lo + '°.' } : { kick: 'Weather', name: 'Your town', line: 'Add it once; Dice Home and SereneTab use it too.' }; }
+    if (k === 'wx') { const p = place(); return p && wx ? { kick: 'Weather in ' + p.name, name: wx.t + '° and ' + wx.words.text.toLowerCase(), line: 'High ' + wx.hi + '°, low ' + wx.lo + '°.' } : { kick: 'Weather', name: 'Your town', line: 'Add it once; Dice Home and Lens use it too.' }; }
     if (k === 'due') { const d = dueList(); return { kick: 'Axiom', name: !d ? 'No plans yet' : d.length ? d.length + (d.length === 1 ? ' thing' : ' things') + ' due' : 'All done', line: d && d.length ? d.slice(0, 4).map((t) => t.title).join(', ') + '.' : 'Tasks due today show up here.' }; }
     if (k === 'np') return M.now ? { kick: M.now.playing ? 'Playing' : 'Paused', name: M.now.name, line: M.now.by || '', c: M.now.c } : { kick: 'Music', name: 'Dice Radio', line: 'Calm music, made as it plays. Nothing to download.' };
     if (k === 'alarm') return { kick: 'Alarms', name: 'Wake up to DiceTV', line: 'DiceOS wakes, the TV comes on (through the HDMI cable) and plays Dice Radio, a chime or the fireplace. OK snoozes for 9 minutes, Back stops it.' };

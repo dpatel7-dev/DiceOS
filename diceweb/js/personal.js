@@ -5,7 +5,7 @@
 //   Traced mode and the games; Chill puts on music by the beach; Night goes dark and warm.
 //   Make your own, or change these. Quick access, the Dice Bar, Deuce and Routines start them.
 // - Routines: "at 7:30 on school days, start School mode and tell me the weather"; "when
-//   DiceOS starts, open SereneTab"; "at 9:30 every night, Night mode".
+//   DiceOS starts, open Lens"; "at 9:30 every night, Night mode".
 // - Your week: time on the computer each day, the apps you used most, the sites you went to,
 //   what Shield kept out, what you finished in Axiom. It stays on this computer.
 // - Pick up where you left off: the desktop's windows come back where they were.
@@ -164,7 +164,7 @@
     const ar = row('Open these apps', '', null); ar.classList.add('col'); ar.appendChild(apps); pane.appendChild(ar);
     const site = h('<input type="url" data-nav data-key="md:site" placeholder="https://…" aria-label="A website to open">'); site.value = m.site || '';
     site.onchange = () => { const v = site.value.trim(); m.site = /^https?:\/\/\S+$/.test(v) ? v : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(v) ? 'https://' + v : undefined; site.value = m.site || ''; D.save(); };
-    pane.appendChild(row('Open a website', 'In SereneTab.', site));
+    pane.appendChild(row('Open a website', 'In Lens.', site));
     if (D.sys && D.inputs) {
       const inp = h('<input type="text" data-nav data-key="md:input" placeholder="PlayStation, Work laptop…" aria-label="An input to switch to">'); inp.value = m.input || '';
       inp.onchange = () => { m.input = inp.value.trim().slice(0, 40) || undefined; D.save(); };
@@ -360,17 +360,17 @@
     pane.appendChild(tiles);
     const tile = (c, title, big, sub) => { const t = h('<div class="wk-tile" style="--c:' + c + '"><span>' + esc(title) + '</span><b>' + esc(big) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>'); tiles.appendChild(t); return t; };
     // the apps you used most
-    const names = { home: 'DiceTV', desktop: 'The desktop', inputs: 'Other inputs', browser: 'SereneTab' };
+    const names = { home: 'DiceTV', desktop: 'The desktop', inputs: 'Other inputs', browser: 'Lens' };
     const appsT = h('<div class="wk-tile wide" style="--c:#4b7bec"><span>Most used</span><div class="wk-apps"></div></div>');
     const al = appsT.querySelector('.wk-apps');
     if (!s.top.length) al.appendChild(h('<p class="muted">Use Dice for a while and your apps show up here.</p>'));
     s.top.forEach(([id, n]) => { const a = D.app(id); const r = h('<div class="wk-app"><span class="wk-ico"></span><b>' + esc(names[id] || (a ? a.name : id)) + '</b><em>' + esc(hm(n)) + '</em><i style="--w:' + Math.round(n / s.top[0][1] * 100) + '%"></i></div>'); if (a && D.appIconEl) r.querySelector(".wk-ico").appendChild(D.appIconEl(a, 28)); al.appendChild(r); });
     tiles.appendChild(appsT);
-    // sites in SereneTab
+    // sites in Lens
     const st = D.state.st || {}, weekAgo = Date.now() - 7 * 864e5, sites = {};
     (st.history || []).filter((x) => x.at > weekAgo && !x.search).forEach((x) => { const hh = L.hostOf(x.url).replace(/^www\./, ''); if (hh) sites[hh] = (sites[hh] || 0) + 1; });
     const ts = Object.entries(sites).sort((a, b) => b[1] - a[1]);
-    tile('#2fa5a0', 'Websites', String(ts.length), ts.length ? 'Most: ' + ts.slice(0, 3).map((x) => x[0]).join(', ') : 'in SereneTab');
+    tile('#2fa5a0', 'Websites', String(ts.length), ts.length ? 'Most: ' + ts.slice(0, 3).map((x) => x[0]).join(', ') : 'in Lens');
     // Axiom
     const A = D.state.axiom, done = A && Array.isArray(A.tasks) ? A.tasks.filter((t) => t.done && t.doneAt && t.doneAt >= dayKey(new Date(weekAgo))).length : 0;
     tile('#d4a857', 'Finished in Axiom', String(done), done === 1 ? 'task' : 'tasks');

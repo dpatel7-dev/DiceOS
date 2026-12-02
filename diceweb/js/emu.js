@@ -18,7 +18,7 @@
     brightness: dev.backlight ? 0.9 : null, battery: dev.battery ? { percent: 76, charging: false } : null,
     settings: cfg.settings || {},
   };
-  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.9.4', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
+  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.10.0', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
   const NETS = [[cfg.wifi && cfg.wifi.ssid ? cfg.wifi.ssid : 'Home', 84, true], ['Upstairs 5G', 61, true], ['Library Guest', 42, false], ['Printer-4F2A', 23, true]];
   const tell = (msg) => { try { parent.postMessage(Object.assign({ dice: 'emu' }, msg), location.origin); } catch (e) { /* not in the emulator after all */ } };
   const reply = (data, status) => new Response(JSON.stringify(data), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
@@ -146,7 +146,8 @@
           sources: [{ n: 1, title: 'Why Is the Sky Blue? | NASA Space Place', url: 'https://spaceplace.nasa.gov/blue-sky/', site: 'spaceplace.nasa.gov' }, { n: 2, title: 'Rayleigh scattering - Wikipedia', url: 'https://en.wikipedia.org/wiki/Rayleigh_scattering', site: 'en.wikipedia.org' }, { n: 3, title: 'Why are sunsets red? - Met Office', url: 'https://www.metoffice.gov.uk/weather/learn-about/weather/optical-effects/why-is-the-sky-blue', site: 'metoffice.gov.uk' }] });
         return reply({ ok: true, ai: null, answer: 'This is the emulator, so Deuce pretends here. On DiceOS it searches the web, reads the best pages and explains them, with a number after each fact for where it came from [1].', sources: [{ n: 1, title: 'DiceOS on GitHub', url: 'https://github.com/dpatel7-dev/DiceOS', site: 'github.com' }] });
       }
-      case '/api/browse': tell({ event: 'log', text: 'Opened ' + b.url + ' in SereneTab (pretend)' }); return reply({ ok: true, where: 'serenetab' });
+      case '/api/browse': tell({ event: 'log', text: 'Opened ' + b.url + ' in Lens (pretend)' }); return reply({ ok: true });
+      case '/api/lens': tell({ event: 'log', text: 'Opened Lens' + (b.url ? ' at ' + b.url : '') + ' (pretend)' }); return reply({ ok: true });
       case '/api/kvm':
         if (method === 'POST') { tell({ event: 'log', text: 'Screen: ' + (b.action === 'back' ? 'back to DiceOS' : 'input 0x' + Number(b.code).toString(16) + ' on screen ' + b.n) + ' (pretend)' }); return reply({ ok: true }); }
         return reply({ ok: true, cec: { ok: true, me: 4, devices: [{ la: 1, kind: 'Playback 1', name: 'PlayStation 5', pa: '1.0.0.0', vendor: 'Sony', power: 'on', active: false }, { la: 3, kind: 'Tuner 1', name: 'Cable box', pa: '4.0.0.0', vendor: 'Arris', power: 'on', active: false }] },

@@ -12,7 +12,6 @@
   const json = (r) => (r.headers.get('content-type') || '').includes('json') ? r.json() : r;
   const call = (method, path, body, raw) => fetch(path, { method, headers: Object.assign({ 'X-Dice': info.token }, raw ? {} : { 'Content-Type': 'application/json' }), body: raw ? body : body === undefined ? undefined : JSON.stringify(body) })
     .then(json).catch(() => ({ ok: false, error: 'DiceOS\'s helper isn\'t answering. Try again in a moment.' }));
-  const pops = [];
   const Sys = D.sys = {
     info, settings: info.settings || {}, status: null,
     get: (p) => call('GET', p),
@@ -22,28 +21,26 @@
     termUrl: (cols, rows) => 'ws://' + location.host + '/api/term?token=' + encodeURIComponent(info.token) + '&cols=' + cols + '&rows=' + rows,
     linkUrl: () => 'ws://' + location.host + '/api/link/input?token=' + encodeURIComponent(info.token),
     open: (url, o) => call('POST', '/api/open', { url, app: !!(o && o.app), full: !!(o && o.full), name: (o && o.name) || '' }).then((r) => {
-      if (r.ok) D.toast({ icon: o && o.full ? 'tv' : 'link', c: '#7c9cff', title: o && o.name ? 'Opening ' + o.name : 'Opening in the browser', text: 'Home on the remote (or Super + Esc) comes back to DiceOS.' });
+      if (r.ok) D.toast({ icon: o && o.full ? 'tv' : 'link', c: '#7c9cff', title: o && o.name ? 'Opening ' + o.name : o && (o.app || o.full) ? 'Opening it' : 'Opening in Lens', text: 'Hold Esc (or press Home on the remote) to come back to Dice.' });
       else D.toast({ icon: 'link', c: '#96969f', title: 'Couldn\'t open it', text: r.error || '' });
       return r;
     }),
-    // A website in a window of its own, on top of the desktop. The desktop's own Chromium opens it, so it's
-    // there straight away (no second browser to start up), and keeps hold of it, so Home on the remote or
-    // Super + Esc closes it. (The site can't reach back into the desktop: its opener is taken away.)
-    popup: (url, name) => {
-      let w = null;
-      try { w = window.open('about:blank', '_blank', 'popup'); } catch (e) { w = null; }
-      if (!w) return Sys.open(url, { app: true, name }); // (no click to go with it: the old way)
-      try { w.opener = null; } catch (e) { /* fine */ }
-      w.location.href = url;
-      pops.push(w);
-      D.toast({ icon: 'link', c: '#7c9cff', title: name ? 'Opening ' + name : 'Opening in a window', text: 'Super + Esc, or Home on the remote, comes back to ' + D.brand + '.' });
-      return Promise.resolve({ ok: true });
-    },
-    hasPopup: () => pops.some((w) => w && !w.closed),
-    closePopup: () => {
-      while (pops.length) { const w = pops.pop(); if (w && !w.closed) { try { w.close(); } catch (e) { /* gone */ } window.focus(); return true; } }
-      return false;
-    },
+    // Lens, DiceOS's web browser: Chromium in a window of its own on top of Dice (at url, in a new
+    // tab, if given). It has its own close button; Back to Dice on its bar, holding Esc, Super + Esc
+    // or Home on a remote close it too, and it keeps your tabs for next time.
+    lens: (url) => call('POST', '/api/lens', url ? { url } : {}).then((r) => {
+      if (r.ok) {
+        let seen = 0;
+        try { seen = +localStorage.getItem('dice.lens.told') || 0; localStorage.setItem('dice.lens.told', String(seen + 1)); } catch (e) { /* fine */ }
+        D.toast({ icon: 'web', c: '#6b7bd8', title: 'Opening Lens', text: seen < 3 ? 'To come back to Dice: close its last tab, press Back to Dice at the top right, or hold Esc.' : 'Hold Esc to come back.' });
+      } else D.toast({ icon: 'web', c: '#96969f', title: 'Couldn\'t open Lens', text: r.error || '' });
+      return r;
+    }),
+    // (before 2.10, websites got a window from the desktop's own Chromium, with no way out but a key.
+    // They go to Lens now.)
+    popup: (url) => Sys.lens(url),
+    hasPopup: () => false,
+    closePopup: () => false,
     saveSettings: (s) => { Object.assign(Sys.settings, s); return call('POST', '/api/settings', s); },
     power: (action) => {
       if (action === 'standby') return Promise.resolve(D.standby());

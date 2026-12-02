@@ -270,7 +270,7 @@
     const pg = Object.values((j.query && j.query.pages) || {})[0];
     return (pg && pg.extract) || '';
   }
-  // what's in front: the window's words, or the page SereneTab has open
+  // what's in front: the window's words, or the page Lens has open
   async function screen() {
     if (D.desk && D.desk.on) {
       const w = D.desk.top && D.desk.top();
@@ -278,7 +278,7 @@
       const page = w.id === 'browser' && D.serene && D.serene.page && D.serene.page();
       if (page && /^https?:/.test(page.url)) {
         const text = await readPage(page.url).catch(() => '');
-        return 'SereneTab, showing ' + (page.title || page.url) + ' (' + page.url + ')' + (text ? ':\n' + text.slice(0, 6000) : '. (Its words can\'t be read from here.)');
+        return 'Lens, showing ' + (page.title || page.url) + ' (' + page.url + ')' + (text ? ':\n' + text.slice(0, 6000) : '. (Its words can\'t be read from here.)');
       }
       const body = w.el.querySelector('.wbody');
       return 'The ' + w.app.name + ' window (' + (w.el.querySelector('.wt') || {}).textContent + '):\n' + String((body && body.innerText) || '').replace(/\n{3,}/g, '\n\n').slice(0, 6000);

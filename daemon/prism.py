@@ -117,7 +117,7 @@ def user_env(user):
     env = {'HOME': pw.pw_dir, 'USER': user, 'LOGNAME': user, 'SHELL': shell,
            'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': os.environ.get('LANG', 'C.UTF-8'),
            'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}
-    env['BROWSER'] = os.path.join(ROOT, 'bin', 'dice-open')  # links from any app open in SereneTab
+    env['BROWSER'] = os.path.join(ROOT, 'bin', 'dice-open')  # links from any app open in Lens
     if os.path.isdir(run_dir):
         env['XDG_RUNTIME_DIR'] = run_dir
         env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=%s/bus' % run_dir
@@ -1048,21 +1048,75 @@ class Brain:
 
 
 # ---------------------------------------------------------------------------
-# SereneTab is the computer's web browser: links from any app (dice-open, which is
-# x-www-browser and the default for web addresses) come here and open in SereneTab.
+# Lens is the computer's web browser: Chromium, in a window of its own on top of the Dice
+# desktop, with Dice's colours (lens-theme/), Dice's start page in every new tab, and a Back
+# to Dice button (lens/). Links from any app (dice-open, which is x-www-browser and the
+# default for web addresses) open in it. Going back to Dice is closing it: its last tab, its
+# own close button, Back to Dice, Home on a remote, Super + Esc, or holding Esc. It opens your
+# tabs again next time.
+LENS_ID = 'pnchgcbepahgakaokcdjcpeokjdkhgce'  # (fixed by the "key" in lens/manifest.json)
 # dice-open shows this small secret, which only the person at the desktop can read.
 OPEN_TOKEN = secrets.token_urlsafe(18)
 
 
 def extension_args(app=False):
-    """Chromium's switches for Shield (and, in browser windows, SereneTab's colours)."""
+    """Chromium's switches for Shield (and, in Lens's windows, Lens's button and colours)."""
     exts = [os.path.join(ROOT, 'shield')]
     if not app:
-        exts.append(os.path.join(ROOT, 'serenetab-theme'))
+        exts += [os.path.join(ROOT, 'lens'), os.path.join(ROOT, 'lens-theme')]
     exts = [e for e in exts if os.path.isfile(os.path.join(e, 'manifest.json'))]
     if not exts:
         return []
     return ['--load-extension=' + ','.join(exts), '--disable-features=DisableLoadExtensionCommandLineSwitch']
+
+
+# Lens's switches: no first-run questions, no asking to be the default (it is), passwords kept
+# by Chromium itself, no "didn't shut down correctly" bubble, sound and video without a click first
+LENS_ARGS = ['--no-first-run', '--no-default-browser-check', '--password-store=basic', '--hide-crash-restore-bubble',
+             '--disable-session-crashed-bubble', '--autoplay-policy=no-user-gesture-required', '--check-for-update-interval=31536000']
+
+
+def gpu_args(settings_path):
+    """Draw with the graphics chip, like the desktop does (unless Settings, Screen has turned it off)."""
+    scr = load_settings(settings_path).get('screen')
+    if isinstance(scr, dict) and scr.get('gpu') is False:
+        return ['--disable-gpu-rasterization']
+    return ['--ignore-gpu-blocklist', '--enable-gpu-rasterization']
+
+
+def lens_prefs(profile, downloads, owner=None):
+    """Lens's own settings, before it starts: its own frame (tabs in the title bar, with a close
+    button), and downloads straight into Downloads. Only what isn't set already. owner: (uid, gid)
+    for what it makes, since Prism runs as root and Lens as the person."""
+    path = os.path.join(profile, 'Default', 'Preferences')
+    try:
+        with open(path) as f:
+            prefs = json.load(f)
+        if not isinstance(prefs, dict):
+            prefs = {}
+    except (OSError, ValueError):
+        prefs = {}
+    want = {('browser', 'custom_chrome_frame'): True, ('browser', 'has_seen_welcome_page'): True,
+            ('session', 'restore_on_startup'): 1, ('download', 'prompt_for_download'): False,
+            ('download', 'default_directory'): downloads}
+    changed = False
+    for (a, b), v in want.items():
+        sec = prefs.setdefault(a, {})
+        if isinstance(sec, dict) and b not in sec:
+            sec[b] = v
+            changed = True
+    if changed:
+        made = [d for d in (os.path.dirname(profile), profile, os.path.dirname(path)) if not os.path.isdir(d)]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as f:
+            json.dump(prefs, f)
+        if owner:
+            for d in made + [path]:
+                try:
+                    os.chown(d, *owner)
+                except OSError:
+                    pass
+    return changed
 
 
 def write_open_token(user, path='/run/dice/open-token'):
@@ -1077,6 +1131,38 @@ def write_open_token(user, path='/run/dice/open-token'):
         return True
     except (OSError, KeyError):
         return False
+
+
+CHROMIUM_KINDS = ('lens', 'web', 'tvapp')  # Lens, a web app's window, a TV app
+
+
+def chromium_windows(home=None, proc='/proc'):
+    """The main processes of Lens and of TV apps, found by their profiles, oldest first."""
+    if home is None:
+        try:
+            home = pwd.getpwnam(desktop_user()).pw_dir
+        except KeyError:
+            return []
+    lens, apps = os.path.join(home, '.config', 'dice', 'browser'), os.path.join(home, '.config', 'dice', 'apps') + os.sep
+    out = []
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return []
+    for d in names:
+        if not d.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc, d, 'cmdline'), 'rb') as f:
+                args = [a.decode('utf-8', 'replace') for a in f.read().split(b'\0') if a]
+        except OSError:
+            continue
+        if not args or any(a.startswith('--type=') for a in args):  # (Chromium's helpers, not the browser)
+            continue
+        prof = next((a.split('=', 1)[1] for a in args if a.startswith('--user-data-dir=')), '')
+        if prof == lens or prof.startswith(apps):
+            out.append(int(d))
+    return sorted(out)
 
 
 class Apps:
@@ -1301,9 +1387,10 @@ class Apps:
         return self.job('update', 'Updating apps', [['flatpak', 'update', '--system', '-y', '--noninteractive']], timeout=4 * 3600)
 
     # -- opening, and closing what's on top -------------------------------------------------------------
-    def launch(self, args, name, kind, key, watch=0.0):
+    def launch(self, args, name, kind, key, watch=0.0, track=True):
         """Open something on top of Dice. watch: seconds to see whether it stops straight away (and say
-        why, from the last thing it printed), instead of a cheerful "Opening…" and then nothing."""
+        why, from the last thing it printed), instead of a cheerful "Opening…" and then nothing.
+        track=False: something that only passes a message on and stops (a new tab for the Lens that's open)."""
         user = desktop_user()
         env = user_env(user) if user != 'root' else dict(os.environ)
         log = None
@@ -1314,9 +1401,10 @@ class Apps:
                                  stdout=log or subprocess.DEVNULL, stderr=log or subprocess.DEVNULL, start_new_session=True)
         except OSError as e:
             return {'ok': False, 'error': str(e)}
-        with self.lock:
-            self.running = [r for r in self.running if r['proc'].poll() is None]
-            self.running.append({'key': key, 'name': name, 'kind': kind, 'proc': p, 'at': time.time()})
+        if track:
+            with self.lock:
+                self.running = [r for r in self.running if r['proc'].poll() is None]
+                self.running.append({'key': key, 'name': name, 'kind': kind, 'proc': p, 'at': time.time()})
         if watch:
             try:
                 code = p.wait(timeout=watch)
@@ -1344,15 +1432,35 @@ class Apps:
         with self.lock:
             self.running = [r for r in self.running if r['proc'].poll() is None]
             r = self.running[-1] if self.running else None
-        return {'name': r['name'], 'kind': r['kind'], 'key': r['key']} if r else None
+        if r:
+            return {'name': r['name'], 'kind': r['kind'], 'key': r['key']}
+        if chromium_windows():
+            return {'name': 'Lens', 'kind': 'lens', 'key': 'lens'}
+        return None
+
+    def running_kind(self, kind):
+        with self.lock:
+            self.running = [r for r in self.running if r['proc'].poll() is None]
+            return any(r['kind'] == kind for r in self.running)
 
     def close_front(self):
         """Close the app on top of Dice, if there is one. True if something closed."""
         with self.lock:
             self.running = [r for r in self.running if r['proc'].poll() is None]
             if not self.running:
+                r = None
+            else:
+                r = self.running.pop()
+        if r is None:
+            # Lens, or a TV app, that Prism didn't open itself (it was open before Prism last started)
+            pids = chromium_windows()
+            if not pids:
                 return False
-            r = self.running.pop()
+            try:
+                os.kill(pids[-1], signal.SIGTERM)
+            except OSError:
+                return False
+            return True
         if r['kind'] == 'app' and self.has_flatpak():
             user = desktop_user()
             try:
@@ -1362,12 +1470,17 @@ class Apps:
                 pass
         pid = r['proc'].pid
         try:
-            os.killpg(pid, signal.SIGTERM)
+            if r['kind'] in CHROMIUM_KINDS:
+                # Chromium: asked to stop, it closes its own windows and keeps your tabs for next time
+                # (stopping all its parts at once would leave them looking crashed)
+                os.kill(pid, signal.SIGTERM)
+            else:
+                os.killpg(pid, signal.SIGTERM)
         except OSError:
             pass
 
         def finish():
-            time.sleep(3)
+            time.sleep(8 if r['kind'] in CHROMIUM_KINDS else 3)
             if r['proc'].poll() is None:
                 try:
                     os.killpg(pid, signal.SIGKILL)
@@ -1777,39 +1890,62 @@ class System:
         return {'ok': True}
 
     # -- opening the real web browser over the desktop --
+    def chromium(self):
+        """The browser, the person it runs as, their environment and home."""
+        user = desktop_user()
+        env = user_env(user) if user != 'root' else dict(os.environ)
+        return shutil.which('chromium') or shutil.which('chromium-browser'), user, env, env.get('HOME', '/tmp')
+
+    # -- Lens, the web browser --
+    def lens(self, url=None):
+        """Open Lens on top of Dice (at url, in a new tab, if given). If it's open already, the
+        address goes to it as a new tab, straight away."""
+        if url is not None and not re.match(r'^https?://', url or ''):
+            return {'ok': False, 'error': 'Only web addresses (http or https) open in Lens.'}
+        browser, user, env, home = self.chromium()
+        if not browser:
+            return {'ok': False, 'error': 'No web browser is installed (sudo apt install chromium).'}
+        profile = '%s/.config/dice/browser' % home  # (the same profile SereneTab's windows had: you stay signed in)
+        args = [browser, '--ozone-platform=wayland', '--user-data-dir=' + profile] + LENS_ARGS + gpu_args(self.settings_path) + extension_args()
+        if self.apps.running_kind('lens'):
+            # (Chromium hands it to the Lens that's open and stops)
+            return self.apps.launch(args + [url or 'http://127.0.0.1:7070/?lens=1'], 'Lens', 'lens-tab', 'lens', track=False)
+        if user != 'root':
+            try:
+                pw = pwd.getpwnam(user)
+                lens_prefs(profile, os.path.join(home, 'Downloads'), (pw.pw_uid, pw.pw_gid))
+            except (KeyError, OSError):
+                pass
+        # your tabs from last time, and this one
+        return self.apps.launch(args + ['--restore-last-session'] + ([url] if url else []), 'Lens', 'lens', 'lens')
+
     def open_url(self, url, app=False, name=None, full=False):
+        """A website: in Lens, or as an app (no address bar: a web app you installed, a cloud gaming
+        service), or full screen as a TV app (Netflix, YouTube TV, DAZN…)."""
         if not re.match(r'^https?://', url or ''):
             return {'ok': False, 'error': 'Only web addresses (http or https) can be opened.'}
-        user = desktop_user()
-        browser = shutil.which('chromium') or shutil.which('chromium-browser')
+        if not app and not full:
+            return self.lens(url)
+        browser, user, env, home = self.chromium()
         if not browser:
-            return {'ok': False, 'error': 'No web browser is installed.'}
-        env = user_env(user) if user != 'root' else dict(os.environ)
-        home = env.get('HOME', '/tmp')
+            return {'ok': False, 'error': 'No web browser is installed (sudo apt install chromium).'}
         host = urllib.parse.urlsplit(url).hostname or url
         profile = '%s/.config/dice/browser' % home
         if full:
-            # a TV app (Netflix, YouTube TV, DAZN…): full screen, no browser around it, and its own
-            # profile, so it runs as its own app (you sign in once, inside it) and Home really closes it
+            # its own profile, so it runs as its own app (you sign in once, inside it). Home on the remote,
+            # Super + Esc, or holding Esc closes it.
             profile = '%s/.config/dice/apps/%s' % (home, re.sub(r'[^a-z0-9.-]', '', host.lower())[:60] or 'app')
-        args = [browser, '--ozone-platform=wayland', '--user-data-dir=' + profile, '--no-first-run', '--password-store=basic', '--autoplay-policy=no-user-gesture-required']
-        # Shield (the ad blocker) in every window, and SereneTab's colours around web pages
-        args += extension_args(full or app)
-        # as an app (no address bar: a web app you installed, a cloud gaming service) or a browser window
-        args += (['--app=' + url, '--start-fullscreen', '--kiosk'] if full else ['--app=' + url]) if app or full else ['--new-window', url]
+        args = [browser, '--ozone-platform=wayland', '--user-data-dir=' + profile, '--no-first-run', '--password-store=basic',
+                '--autoplay-policy=no-user-gesture-required'] + gpu_args(self.settings_path) + extension_args(app=True)
+        args += ['--app=' + url, '--start-fullscreen', '--kiosk'] if full else ['--app=' + url]
         return self.apps.launch(args, (name or host)[:60], 'tvapp' if full else 'web', url)
 
-    # -- a link from another app: it opens in SereneTab, on the desktop --
+    # -- a link from another app: it opens in Lens --
     def browse(self, url):
         url = str(url or '').strip()
         if not re.match(r'^https?://[^\s]+$', url) or len(url) > 4000:
-            return {'ok': False, 'error': 'Only web addresses (http or https) open in SereneTab.'}
-        with self.remote.lock:
-            listening = bool(self.remote.subs)
-        if listening:
-            self.remote.push({'browse': url})
-            return {'ok': True, 'where': 'serenetab'}
-        return self.open_url(url)  # the desktop isn't up: a SereneTab window on its own
+            return {'ok': False, 'error': 'Only web addresses (http or https) open in Lens.'}
+        return self.lens(url)
 
     # -- Bluetooth (bluetoothctl, from BlueZ): controllers, headphones and speakers --
     def bt(self, args, timeout=10):
@@ -2303,6 +2439,7 @@ class Remote:
 # (Holding it for 5 seconds still turns the computer off, through logind.)
 POWER_KEYS = {116: 'Power', 142: 'Sleep', 143: 'WakeUp'}  # KEY_POWER, KEY_SLEEP, KEY_WAKEUP
 HOME_KEY, KEY_ESC, KEY_LEFTMETA, KEY_RIGHTMETA = 172, 1, 125, 126  # KEY_HOMEPAGE (a remote's Home), and Super + Esc
+ESC_HOLD = 0.8  # seconds: holding Esc this long closes Lens (or a TV app) and Dice is back
 # a remote's own buttons, read straight from it (the browser doesn't see them all, or sees them as
 # "go back a page"): Back, Home, and the microphone button (which remotes send as one of these)
 KEY_BACK, KEY_SEARCH, KEY_VOICECOMMAND, KEY_ASSISTANT = 158, 217, 582, 583
@@ -2368,6 +2505,8 @@ class PowerKeys:
         self.swallow = set()
         self.learn = 0.0
         self.remote_keys = False
+        self.esc_at = 0.0       # when Esc went down (holding it closes Lens, or a TV app, on top)
+        self.esc_done = False
 
     def devices(self):
         out = []
@@ -2414,9 +2553,24 @@ class PowerKeys:
                     continue  # the app on top has its own Back
                 self.push({'a': a, 'down': value == 1, 'key': 'remote'})
                 continue
-            if self.home and value == 1 and code == KEY_ESC and self.meta:
-                if not self.home():  # nothing of Prism's on top: maybe a website's window from the desktop
-                    self.push({'closepop': True})
+            if self.home and code == KEY_ESC:
+                now = time.monotonic()
+                if value == 1:
+                    self.esc_at, self.esc_done = now, False
+                    if self.meta:
+                        self.esc_done = True
+                        if not self.home():  # nothing of Prism's on top: maybe a website's window from the desktop
+                            self.push({'closepop': True})
+                        continue
+                elif self.esc_at and not self.esc_done and now - self.esc_at >= ESC_HOLD:
+                    # held (its repeats, or letting go late): back to Dice from Lens or a TV app. Not from
+                    # other apps, where a game might want Esc held down.
+                    self.esc_done = True
+                    f = self.front()
+                    if f and f.get('kind') in CHROMIUM_KINDS:
+                        self.home()
+                if value == 0:
+                    self.esc_at = 0.0
                 continue
             if code in POWER_KEYS and value == 1:
                 now = time.monotonic()
@@ -3516,7 +3670,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_get(path, q)
         if not self.local_host():
             return self.fail(403, 'Not allowed.')
-        return self.static(path, q.get('serene') == '1')
+        return self.static(path, q.get('lens') == '1' or q.get('serene') == '1')
 
     def do_POST(self):
         url = urllib.parse.urlsplit(self.path)
@@ -3536,7 +3690,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, str(e).split('] ')[-1])
 
     # -- the desktop's files --
-    def static(self, path, serene=False):
+    def static(self, path, lens=False):
         web = self.server.web
         if path in ('', '/'):
             path = '/index.html'
@@ -3547,11 +3701,12 @@ class Handler(BaseHTTPRequestHandler):
             data = f.read()
         ctype = mimetypes.guess_type(real)[0] or 'application/octet-stream'
         top = real == os.path.join(web, 'index.html')  # DiceWeb itself (not an app's page inside it, like suite/hum/)
-        if top and serene:
-            # a browser window's new tab: SereneTab on its own, with no way into the rest of DiceOS
+        if top and lens:
+            # Lens's start page, in every new tab: on its own, with no way into the rest of DiceOS. (Its
+            # settings are still kept as "serene", from when Lens was SereneTab.)
             s = load_settings(self.server.settings_path)
             st = s.get('serene') if isinstance(s.get('serene'), dict) else {}
-            tag = '<script>window.DICE_SERENE=%s;</script>' % json.dumps({'serene': st, 'name': s.get('name') or '', 'looks': s.get('looks') or '',
+            tag = '<script>window.DICE_LENS=%s;</script>' % json.dumps({'lens': st, 'name': s.get('name') or '', 'looks': s.get('looks') or '',
                                                                            'version': VERSION}).replace('</', '<\\/')
             data = data.replace(b'<head>', b'<head>' + tag.encode(), 1)
         elif top:
@@ -3708,6 +3863,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.power(b.get('action')))
         if path == '/api/open':
             return self.send(200, sysm.open_url(b.get('url'), bool(b.get('app')), str(b.get('name') or '') or None, bool(b.get('full'))))
+        if path == '/api/lens':  # Lens, the web browser (at an address, if one's given)
+            return self.send(200, sysm.lens(str(b['url']) if b.get('url') else None))
         if path == '/api/apps':
             act, app_id, apps = b.get('action'), str(b.get('id') or ''), sysm.apps
             if act == 'setup':
@@ -3928,9 +4085,9 @@ def make_server(port, web, settings_path, verbose=False, host='127.0.0.1'):
     return srv
 
 
-SERENETAB_DESKTOP = """[Desktop Entry]
+LENS_DESKTOP = """[Desktop Entry]
 Type=Application
-Name=SereneTab
+Name=Lens
 GenericName=Web Browser
 Comment=DiceOS's web browser
 Exec=%s %%U
@@ -3941,24 +4098,27 @@ MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/
 NoDisplay=true
 """
 WEB_TYPES = ('x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', 'application/xhtml+xml')
-# Chromium's windows on DiceOS are SereneTab's: its new tab page, no asking to be the default browser
-# (and DiceLink: the desktop can show itself to your laptop without someone at the PC pressing a button)
-CHROMIUM_POLICY = {'NewTabPageLocation': 'http://127.0.0.1:7070/?serene=1', 'HomepageLocation': 'http://127.0.0.1:7070/?serene=1', 'ShowHomeButton': True,
+# Chromium's windows on DiceOS are Lens's: Dice's start page in every new tab, its Back to Dice button
+# always on the bar, no asking to be the default browser (and DiceLink: the desktop can show itself to
+# your laptop without someone at the PC pressing a button)
+CHROMIUM_POLICY = {'NewTabPageLocation': 'http://127.0.0.1:7070/?lens=1', 'HomepageLocation': 'http://127.0.0.1:7070/?lens=1', 'ShowHomeButton': True,
+                   'ExtensionSettings': {LENS_ID: {'toolbar_pin': 'force_pinned'}},
                    'ScreenCaptureWithoutGestureAllowedForOrigins': ['http://127.0.0.1:7070'], 'TabCaptureAllowedByOrigins': ['http://127.0.0.1:7070'],
                    'DefaultBrowserSettingEnabled': False, 'PromotionalTabsEnabled': False, 'MetricsReportingEnabled': False,
-                   # (SereneTab's windows for signing in, films and music come from the desktop itself)
                    'PopupsAllowedForUrls': ['http://127.0.0.1:7070']}
+# SereneTab's (Lens was called SereneTab before 2.10)
+OLD_BROWSER_FILES = (('usr-share', 'applications/serenetab.desktop'), ('etc', 'chromium/policies/managed/dice-serenetab.json'))
 
 
 def with_defaults(text):
-    """mimeapps.list with SereneTab as the default for web addresses, keeping everything else."""
+    """mimeapps.list with Lens as the default for web addresses, keeping everything else."""
     lines, out, section, done = text.splitlines(), [], None, set()
 
     def flush():
         if section == '[Default Applications]':
             for t in WEB_TYPES:
                 if t not in done:
-                    out.append('%s=serenetab.desktop' % t)
+                    out.append('%s=lens.desktop' % t)
     for line in lines:
         s = line.strip()
         if s.startswith('['):
@@ -3967,7 +4127,7 @@ def with_defaults(text):
         elif section == '[Default Applications]' and '=' in s and s.split('=', 1)[0].strip() in WEB_TYPES:
             key = s.split('=', 1)[0].strip()
             done.add(key)
-            out.append('%s=serenetab.desktop' % key)
+            out.append('%s=lens.desktop' % key)
             continue
         out.append(line)
     flush()
@@ -3975,7 +4135,7 @@ def with_defaults(text):
         if out and out[-1].strip():
             out.append('')
         out.append('[Default Applications]')
-        out += ['%s=serenetab.desktop' % t for t in WEB_TYPES]
+        out += ['%s=lens.desktop' % t for t in WEB_TYPES]
     return '\n'.join(out).strip('\n') + '\n'
 
 
@@ -4025,7 +4185,7 @@ def ensure_splash(settings_path, root=ROOT, themes='/usr/share/plymouth/themes',
 def ensure_system_files(root=ROOT, etc='/etc', share=None):
     """Things outside /opt/dice that this version needs, for computers that got it as an
     update (which only swaps /opt/dice): the rule that makes a remote's power button
-    sleep DiceOS instead of switching everything off, and SereneTab as the computer's
+    sleep DiceOS instead of switching everything off, and Lens as the computer's
     web browser. Says whether anything changed."""
     share = share or ('/usr/share' if etc == '/etc' else os.path.join(etc, 'usr-share'))
     real = etc == '/etc'
@@ -4079,8 +4239,13 @@ def ensure_system_files(root=ROOT, etc='/etc', share=None):
         run(['systemctl', 'daemon-reload'], timeout=30)
     opener = os.path.join(root, 'bin', 'dice-open')
     try:
-        changed |= put(os.path.join(share, 'applications', 'serenetab.desktop'), (SERENETAB_DESKTOP % opener).encode())
-        changed |= put(os.path.join(etc, 'chromium', 'policies', 'managed', 'dice-serenetab.json'), (json.dumps(CHROMIUM_POLICY, indent=2) + '\n').encode())
+        changed |= put(os.path.join(share, 'applications', 'lens.desktop'), (LENS_DESKTOP % opener).encode())
+        changed |= put(os.path.join(etc, 'chromium', 'policies', 'managed', 'dice-lens.json'), (json.dumps(CHROMIUM_POLICY, indent=2) + '\n').encode())
+        for where, rel in OLD_BROWSER_FILES:
+            old = os.path.join(share if where == 'usr-share' else etc, rel)
+            if os.path.exists(old):
+                os.remove(old)
+                changed = True
         # DiceLink's virtual keyboard and mouse, from the start
         changed |= put(os.path.join(etc, 'modules-load.d', 'dicelink.conf'), b'uinput\n')
         mime = os.path.join(etc, 'xdg', 'mimeapps.list')

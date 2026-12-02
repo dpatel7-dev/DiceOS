@@ -183,7 +183,7 @@
     if (!r || !r.ok) return P.say((r && r.error) || 'I couldn\'t look that up just now.', DU.card('', '', [{ label: 'Search the web instead', icon: 'search', go: true, run: () => DU.DO.web({ q: it.q }) }]));
     turn.querySelector('.dp-steps').hidden = true;
     DU.renderAnswer(turn.querySelector('.dp-text'), r);
-    turn.querySelector('.dp-card').replaceChildren(DU.card('', '', [{ label: 'Open in SereneTab', icon: 'link', run: () => { P.hide(); D.browse('serene:ask?q=' + encodeURIComponent(it.q)); } }]));
+    turn.querySelector('.dp-card').replaceChildren(DU.card('', '', [{ label: 'Open in Lens', icon: 'link', run: () => { P.hide(); D.browse('lens:ask?q=' + encodeURIComponent(it.q)); } }]));
     history.push({ q: it.q, a: r.answer });
     P.phase('answer');
     body.scrollTop = body.scrollHeight;

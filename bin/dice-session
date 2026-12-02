@@ -35,10 +35,10 @@ fi
 CHROME=$(command -v chromium || command -v chromium-browser)
 [ -z "$CHROME" ] && { echo "dice-session: Chromium isn't installed" >&2; exit 1; }
 mkdir -p "$HOME/.config/dice"
-# links from any app open in SereneTab
+# links from any app open in Lens
 DICE=$(cd "$(dirname "$0")/.." && pwd)
 export BROWSER="$DICE/bin/dice-open"
-# Shield, DiceOS's ad blocker, works inside the desktop too (SereneTab's pages, Settings)
+# Shield, DiceOS's ad blocker, works inside the desktop too (Settings, and Dice's own pages)
 SHIELD=""
 [ -f "$DICE/shield/manifest.json" ] && SHIELD="--load-extension=$DICE/shield"
 # Smooth: draw with the GPU (a Raspberry Pi's GPU is on Chromium's "maybe not" list, which left

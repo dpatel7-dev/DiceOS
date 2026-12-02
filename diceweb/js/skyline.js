@@ -1,4 +1,4 @@
-// SereneTab's skylines: New York, London, Santorini and Dubai in pixel art,
+// Lens's skylines: New York, London, Santorini and Dubai in pixel art,
 // each under its own sky right now. The sun and moon sit where they really
 // are over that city (so London can be dark while New York has its sunset),
 // the sky follows the sun through the day, and the city's real weather
