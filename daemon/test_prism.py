@@ -815,6 +815,45 @@ class DicedTest(unittest.TestCase):
             head += chunk
         return s, head, key
 
+    def term_says(self, shell_body, mode=0o755):
+        # the Terminal with a shell that ends straight away: it says why, not just "The shell has closed"
+        d = tempfile.mkdtemp()
+        sh = os.path.join(d, 'shell')
+        with open(sh, 'w') as f:
+            f.write(shell_body)
+        os.chmod(sh, mode)
+        a, b = socket.socketpair()
+        old = os.environ.get('SHELL')
+        os.environ['SHELL'] = sh
+        try:
+            t = threading.Thread(target=prism.pty_session, args=(a, 'root', 80, 24), daemon=True)
+            t.start()
+            got, end = b'', time.time() + 8
+            b.settimeout(0.5)
+            while time.time() < end:
+                try:
+                    data = b.recv(4096)
+                except socket.timeout:
+                    continue
+                if not data:
+                    break
+                got += data
+                if b'\x88' in got:   # its close frame: it's finished
+                    break
+            b.close()
+            t.join(5)
+        finally:
+            if old is None:
+                os.environ.pop('SHELL', None)
+            else:
+                os.environ['SHELL'] = old
+        return got
+
+    @unittest.skipUnless(hasattr(os, 'fork'), 'needs a pseudo-terminal')
+    def test_terminal_says_why_the_shell_ended(self):
+        self.assertIn(b'stopped as soon as it started (code 3)', self.term_says('#!/bin/sh\nexit 3\n'))
+        self.assertIn(b"couldn't start", self.term_says('not a program\n', 0o644))
+
     def test_terminal(self):
         s, head, key = self.ws_open('nope')
         self.assertIn(b' 403 ', head.split(b'\r\n')[0])

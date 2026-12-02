@@ -38,7 +38,10 @@
       ws = new WebSocket(D.sys.termUrl(vt.cols, vt.rows));
       ws.binaryType = 'arraybuffer';
       ws.onmessage = (e) => vt.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data));
-      ws.onclose = () => { if (!closed) { closed = true; vt.write('\r\n\x1b[2m[The shell has closed. Press Enter for a new one, or Ctrl+Shift+W to close this.]\x1b[0m\r\n'); } };
+      let opened = false;
+      ws.onopen = () => { opened = true; };
+      // (never connected at all is a different problem from a shell that ended: say which)
+      ws.onclose = () => { if (!closed) { closed = true; vt.write('\r\n\x1b[2m[' + (opened ? 'The shell has closed.' : 'Couldn\'t reach Prism, DiceOS\'s helper, for a shell.') + ' Press Enter for a new one, or Ctrl+Shift+W to close this.]\x1b[0m\r\n'); } };
     }
     keys.addEventListener('keydown', (e) => {
       if (host.keys(e, pane)) return;

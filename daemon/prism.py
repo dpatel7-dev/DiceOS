@@ -3292,6 +3292,23 @@ def ws_read(sock):
     return op, bytes(b ^ mask[i % 4] for i, b in enumerate(data))
 
 
+def shell_ended(pid, wait=1.0):
+    """How a shell that has just ended ended, in words."""
+    end = time.monotonic() + wait
+    while True:
+        try:
+            done, status = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            return 'stopped as soon as it started'
+        if done:
+            if os.WIFSIGNALED(status):
+                return 'was stopped as soon as it started (signal %d)' % os.WTERMSIG(status)
+            return 'stopped as soon as it started (code %d)' % os.WEXITSTATUS(status)
+        if time.monotonic() > end:
+            return 'stopped answering as soon as it started'
+        time.sleep(0.05)
+
+
 def pty_session(sock, user, cols, rows):
     import fcntl
     import pty
@@ -3318,6 +3335,11 @@ def pty_session(sock, user, cols, rows):
                 os.setuid(ids[0])
             os.chdir(home if os.path.isdir(home) else '/')
             os.execve(shell, [shell, '-l'], env)
+        except BaseException as e:  # noqa: BLE001 - say why on the Terminal's screen (it's this process's stderr)
+            try:
+                os.write(2, ('\r\nThe shell (%s) couldn\'t start: %s\r\n' % (shell, e)).encode())
+            except OSError:
+                pass
         finally:
             os._exit(1)
 
@@ -3325,6 +3347,7 @@ def pty_session(sock, user, cols, rows):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', r, c, 0, 0))
     size(cols, rows)
     alive = [True]
+    began = time.monotonic()
 
     def pump():
         while alive[0]:
@@ -3338,6 +3361,15 @@ def pty_session(sock, user, cols, rows):
                 sock.sendall(ws_frame(data))
             except OSError:
                 break
+        if alive[0] and time.monotonic() - began < 5:
+            # the shell ended by itself as soon as it started: say so, with how it ended, instead of just
+            # "The shell has closed" (and in Prism's log, journalctl -u dice)
+            why = shell_ended(pid)
+            sys.stderr.write('prism: the Terminal\'s shell (%s, as %s) %s\n' % (shell, user, why))
+            try:
+                sock.sendall(ws_frame(('\r\n[The shell (%s) %s.]\r\n' % (shell, why)).encode()))
+            except OSError:
+                pass
         alive[0] = False
         try:
             sock.sendall(ws_frame(b'\x03\xe8', 0x8))

@@ -6,6 +6,7 @@
 - **Updates from Settings finish properly.** An update ends by restarting Prism, and the updater used to go with it, so it never got to say "Done". It runs on its own now, so it carries on, and it says "Done" before Prism restarts.
 - One update at a time: Check now while the weekly check is going shows that one instead of starting a second. The weekly check writes to the same log, so Settings shows it too.
 - Fixed: on the first start after updating from 2.8 or older, systemd stopped Prism once, 3 minutes in (it was waiting for "I'm fine" messages that Prism didn't know to send yet).
+- **The Terminal says why, when its shell won't stay open.** A shell that couldn't start, or ended as soon as it started, used to show only "The shell has closed". Now the Terminal shows the reason (and how the shell ended), and Prism's log has it too (`journalctl -u dice`).
 - DiceWeb 2.9.4.
 
 ## 2.9.3
