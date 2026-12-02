@@ -4,7 +4,7 @@
 //   DiceOS (DiceOS/shield) stops requests to ad and tracker addresses, hides the boxes ads
 //   leave behind, drops Google's full-page ads and takes the ads out of YouTube's videos.
 //   This page talks to it through its bridge (window.postMessage).
-// - Every app: diced keeps a list of ad addresses in the computer's hosts file, so they go
+// - Every app: Prism keeps a list of ad addresses in the computer's hosts file, so they go
 //   nowhere for any app (/api/shield).
 // Here: Settings, Shield; and D.shield, which SereneTab's shield button uses.
 (function () {

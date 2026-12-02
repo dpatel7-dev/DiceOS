@@ -26,7 +26,7 @@ class BootTest(unittest.TestCase):
         boot.sh = lambda cmd, **kw: (self.ran.append((cmd, kw.get('input'))), (0, ''))[1]
         boot.user = lambda: 'dice'
         boot.wait_for_networkmanager = lambda seconds=40: True
-        # (Popen is the subprocess module's own, shared with diced's tests: put it back after)
+        # (Popen is the subprocess module's own, shared with Prism's tests: put it back after)
         real_popen = boot.subprocess.Popen
         self.addCleanup(setattr, boot.subprocess, 'Popen', real_popen)
         boot.subprocess.Popen = lambda *a, **k: self.ran.append((a[0], 'background'))
@@ -172,7 +172,7 @@ class BootTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(home, 'Music')))
         self.assertFalse(os.path.lexists(os.path.join(home, 'Pictures', 'link')))
         self.assertTrue(any('Copied 2 of your files' in d and '5 left out' in d for d in done), done)
-        # apps: on diced's list (it installs them once it's online), the good ids only
+        # apps: on Prism's list (it installs them once it's online), the good ids only
         self.assertEqual(json.load(open(boot.WANTED)), ['org.videolan.VLC', 'tv.kodi.Kodi'])
         saved = json.load(open(boot.SETTINGS))
         self.assertEqual(saved['layout']['dock'], ['files', 'browser'])

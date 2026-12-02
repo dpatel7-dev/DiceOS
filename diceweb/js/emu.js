@@ -1,6 +1,6 @@
 // The Dice emulator's pretend computer. When the emulator on the website
 // (/dice/try) opens DiceWeb with ?emu=1, this stands in for Dice's helper
-// (diced): it puts the settings in the page the same way, and answers the same
+// (Prism): it puts the settings in the page the same way, and answers the same
 // /api/ calls with a pretend Raspberry Pi or PC. So DiceWeb behaves as it
 // would running as Dice: the welcome, Wi-Fi, Bluetooth, sound, brightness,
 // screenshots, restart and shut down all work. Files and Terminal stay pretend.
@@ -18,7 +18,7 @@
     brightness: dev.backlight ? 0.9 : null, battery: dev.battery ? { percent: 76, charging: false } : null,
     settings: cfg.settings || {},
   };
-  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.9.2', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
+  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.9.3', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
   const NETS = [[cfg.wifi && cfg.wifi.ssid ? cfg.wifi.ssid : 'Home', 84, true], ['Upstairs 5G', 61, true], ['Library Guest', 42, false], ['Printer-4F2A', 23, true]];
   const tell = (msg) => { try { parent.postMessage(Object.assign({ dice: 'emu' }, msg), location.origin); } catch (e) { /* not in the emulator after all */ } };
   const reply = (data, status) => new Response(JSON.stringify(data), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
@@ -34,7 +34,7 @@
     const query = Object.fromEntries(url.searchParams);
     return new Promise((res) => setTimeout(() => res(route(method, url.pathname, body || {}, query)), 80 + Math.random() * 160));
   };
-  // the pretend TV remote beside the screen sends its buttons here, as HDMI-CEC would through diced
+  // the pretend TV remote beside the screen sends its buttons here, as HDMI-CEC would through Prism
   const streams = new Set(), enc = new TextEncoder();
   function events() {
     let ctl;
@@ -228,6 +228,7 @@
         if (!installed.some((a) => a.id === 'com.moonlight_stream.Moonlight')) return reply({ ok: false, error: 'Moonlight isn\'t installed yet.', need: 'moonlight' });
         if (!PC.paired) return reply({ ok: false, error: 'This computer isn\'t paired with ' + (lastQuery.host || 'it') + ' yet.', paired: false });
         return reply({ ok: true, games: PC.games });
+      case '/api/desk/beat': return reply({ ok: true });   // ("I'm up": nobody to tell, here)
       default:
         return reply({ ok: false, error: 'The emulator doesn\'t do that.' }, 404);
     }

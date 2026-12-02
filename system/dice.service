@@ -1,12 +1,17 @@
 [Unit]
-Description=Dice system helper (serves the desktop, does Wi-Fi, sound and more)
+Description=Prism, DiceOS's helper (serves the desktop, does Wi-Fi, sound and more)
 After=network-pre.target
 Wants=network-pre.target
+# keep trying however many times it stops (the default gives up after 5 quick tries)
+StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/usr/bin/python3 /opt/dice/daemon/diced.py --web /opt/dice/diceweb
+ExecStart=/usr/bin/python3 /opt/dice/daemon/prism.py --web /opt/dice/diceweb
 Restart=always
 RestartSec=1
+# if it ever stops answering, systemd starts it again (it checks itself every minute: keep_watchdog)
+WatchdogSec=180
+NotifyAccess=main
 
 [Install]
 WantedBy=multi-user.target

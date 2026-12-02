@@ -2,7 +2,7 @@
 // keeps up with a conversation ("and tomorrow?"), and does things with DiceOS's own abilities.
 //
 // Where the model lives:
-// - On DiceOS: Ollama, set up from Settings, Deuce (diced's Brain; js runs it through /api/brain/chat).
+// - On DiceOS: Ollama, set up from Settings, Deuce (Prism's Brain; js runs it through /api/brain/chat).
 //   The model is picked for the computer: Qwen 3.5, from 2B on a small Pi to 35B on a big PC.
 // - In a browser: Chrome's own built-in model (the Prompt API), if this Chrome has it.
 // Nothing you say leaves the computer, except the searches it makes on the web for you.

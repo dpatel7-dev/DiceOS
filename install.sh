@@ -66,7 +66,7 @@ else
   curl -fsSL "$SITE/dice/dice.tar.gz" | tar -xz -C "$TMP"
   SRC="$TMP/dice"
 fi
-[ -f "$SRC/daemon/diced.py" ] || fail "The DiceOS download wasn't right. Nothing was changed."
+[ -f "$SRC/daemon/prism.py" ] || fail "The DiceOS download wasn't right. Nothing was changed."
 rm -rf /opt/dice.new
 cp -r "$SRC" /opt/dice.new
 rm -rf /opt/dice.new/.git /opt/dice.new/dist

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """dice-listen: hears one thing said into the remote's microphone, and prints what it heard.
 
-DiceOS's helper (diced) runs it with the voice venv's Python when the remote's microphone
+DiceOS's helper (Prism) runs it with the voice venv's Python when the remote's microphone
 button is pressed, and stops it (SIGTERM) when the button is let go. It prints JSON lines:
 {"partial": "put on the"} while listening, then {"text": "put on the knicks game"}.
 Everything stays on this computer (Vosk, with a small English model)."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for diced.  python3 -m unittest discover -s daemon"""
+"""Tests for prism.  python3 -m unittest discover -s daemon"""
 import base64
 import http.client
 import json
@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -15,7 +16,7 @@ import unittest
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import diced  # noqa: E402
+import prism  # noqa: E402
 
 
 def stat_mode(path):
@@ -37,7 +38,7 @@ class DicedTest(unittest.TestCase):
         with open(os.path.join(cls.web, 'suite', 'hum', 'index.html'), 'w') as f:
             f.write('<!doctype html><html><head><title>hum</title></head><body>hum</body></html>')
         cls.settings = os.path.join(cls.tmp, 'etc', 'settings.json')
-        cls.srv = diced.make_server(0, cls.web, cls.settings)
+        cls.srv = prism.make_server(0, cls.web, cls.settings)
         cls.port = cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         home = os.path.expanduser('~')
@@ -54,7 +55,7 @@ class DicedTest(unittest.TestCase):
         c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
         h = {'Host': host or '127.0.0.1:%d' % self.port}
         if token:
-            h['X-Dice'] = diced.TOKEN
+            h['X-Dice'] = prism.TOKEN
         if origin:
             h['Origin'] = origin
         data = body if (raw or body is None) else json.dumps(body)
@@ -72,9 +73,28 @@ class DicedTest(unittest.TestCase):
         code, out = self.req('GET', '/', token=False)
         self.assertEqual(code, 200)
         self.assertIn(b'window.DICE_SYS=', out)
-        self.assertIn(diced.TOKEN.encode(), out)
+        self.assertIn(prism.TOKEN.encode(), out)
         code, out = self.req('GET', '/a.js', token=False)
         self.assertEqual((code, out), (200, b'var a = 1;'))
+
+    def test_desk_beat_and_health(self):
+        # the desktop says "I'm up" every 20 s; dice-keepup asks how long ago (healthz?desk=1)
+        self.srv.desk_last = self.srv.desk_drew = None
+        code, out = self.req('GET', '/healthz', token=False)
+        self.assertEqual((code, out), (200, b'ok'))
+        code, h = self.j('GET', '/healthz?desk=1', token=False)
+        self.assertEqual(code, 200)
+        self.assertEqual((h['desk'], h['drawn']), (None, None))
+        # only the desktop itself can say so
+        self.assertEqual(self.req('POST', '/api/desk/beat', {'drawn': True}, token=False)[0], 403)
+        code, r = self.j('POST', '/api/desk/beat', {'drawn': False})
+        self.assertEqual((code, r['ok']), (200, True))
+        h = self.j('GET', '/healthz?desk=1', token=False)[1]
+        self.assertLess(h['desk'], 5)
+        self.assertIsNone(h['drawn'])
+        self.j('POST', '/api/desk/beat', {'drawn': True})
+        h = self.j('GET', '/healthz?desk=1', token=False)[1]
+        self.assertLess(h['drawn'], 5)
 
     def test_suite_pages_frame_in_dice_only(self):
         # hum's, magpie's and den's own pages are shown in frames by DiceWeb: same origin only, and no secret in them
@@ -147,7 +167,7 @@ class DicedTest(unittest.TestCase):
             self.assertEqual(code, 200)
             self.assertTrue(r['settings']['ha_token_set'])
             self.assertNotIn('ha_token', json.load(open(self.settings)), 'the token is not in the settings file')
-            self.assertEqual(oct(os.stat(diced.ha_token_path(self.settings)).st_mode & 0o777), '0o600')
+            self.assertEqual(oct(os.stat(prism.ha_token_path(self.settings)).st_mode & 0o777), '0o600')
             code, page = self.req('GET', '/', token=False)
             self.assertNotIn(b'abc123', page, 'the token never reaches the page')
             code, r = self.j('POST', '/api/ha', {'path': '/api/states'})
@@ -222,7 +242,7 @@ class DicedTest(unittest.TestCase):
         shutil.rmtree(os.path.join(self.play, 'tb', 'in'))
         code, r = self.j('POST', '/api/files', {'op': 'restore', 'name': name})
         self.assertEqual(r['path'], '~/note copy.txt')
-        os.remove(os.path.expanduser(r['path'].replace('~', diced.Files(diced.desktop_user()).home, 1)))
+        os.remove(os.path.expanduser(r['path'].replace('~', prism.Files(prism.desktop_user()).home, 1)))
         # gone for good
         code, r = self.j('POST', '/api/files', {'op': 'trash', 'path': rel + '/tb'})
         self.assertEqual(self.j('POST', '/api/files', {'op': 'forget', 'name': r['path']})[1]['count'], 1)
@@ -234,7 +254,7 @@ class DicedTest(unittest.TestCase):
     def test_flathub_catalog(self):
         import gzip
         root = tempfile.mkdtemp()
-        apps = diced.Apps(root=root)
+        apps = prism.Apps(root=root)
         base = apps.appstream()
         os.makedirs(os.path.join(base, 'icons', '128x128'))
         xml = '''<?xml version="1.0"?><components version="0.8" origin="flathub">
@@ -261,7 +281,7 @@ class DicedTest(unittest.TestCase):
         shutil.rmtree(root)
 
     def test_jobs_and_closing_the_app_on_top(self):
-        apps = diced.Apps()
+        apps = prism.Apps()
         j = apps.job('t', 'Testing', [[sys.executable, '-c', 'import sys; [print("Installing", p, "%") for p in (10, 50, 100)]'], [sys.executable, '-c', 'print("ok")']])
         for _ in range(200):  # (a busy computer takes a while to start two Pythons)
             if apps.jobs['t']['state'] != 'working':
@@ -293,13 +313,13 @@ class DicedTest(unittest.TestCase):
                 os.environ['DICE_USER'] = was
         # a remote's Home, and Super + Esc, reach it; other keys don't
         hits = []
-        keys = diced.PowerKeys(lambda ev: hits.append(ev), home=lambda: hits.append('home') or True)
+        keys = prism.PowerKeys(lambda ev: hits.append(ev), home=lambda: hits.append('home') or True)
         ev = lambda code, value: struct.pack('llHHi', 0, 0, 1, code, value)
         keys.handle(ev(172, 1) + ev(172, 0))
         keys.handle(ev(125, 1) + ev(1, 1) + ev(1, 0) + ev(125, 0) + ev(1, 1))
         self.assertEqual(hits, ['home', 'home'])
-        r = diced.Remote('/nonexistent/settings.json')
-        q = diced.queue.Queue()
+        r = prism.Remote('/nonexistent/settings.json')
+        q = prism.queue.Queue()
         r.subs.add(q)
         r.intercept = lambda e: e['a'] in ('home', 'menu')
         r.press('key pressed: root menu (9) current(ff)')
@@ -307,7 +327,7 @@ class DicedTest(unittest.TestCase):
         self.assertEqual(q.get_nowait()['a'], 'up')
 
     def test_changing_this_computer_after_install(self):
-        boot = diced.boot_module()
+        boot = prism.boot_module()
         ran, real_sh, real_open = [], boot.sh, boot.open if hasattr(boot, 'open') else None
         boot.sh = lambda cmd, **kw: (ran.append(cmd), (0, ''))[1]
         writes = {}
@@ -322,7 +342,7 @@ class DicedTest(unittest.TestCase):
         boot.open = lambda p, mode='r', *a, **k: Buf(p) if str(p).startswith('/etc/') and 'w' in mode else builtins.open(p, mode, *a, **k)
         try:
             # SSH stays off while the password is still the one it came with
-            r = diced.device_change(self.settings, {'timezone': 'America/New_York', 'keyboard': 'gb', 'ssh': True, 'looks': 'heaven', 'text': 'large'})  # its old name
+            r = prism.device_change(self.settings, {'timezone': 'America/New_York', 'keyboard': 'gb', 'ssh': True, 'looks': 'heaven', 'text': 'large'})  # its old name
             self.assertIn('Set the keyboard to gb', r['done'])
             self.assertTrue(any('SSH stayed off' in p for p in r['problems']))
             self.assertNotIn(['systemctl', 'enable', '--now', 'ssh'], ran)
@@ -333,11 +353,11 @@ class DicedTest(unittest.TestCase):
             # once a password of your own is set, it can
             s['password_set'] = True
             json.dump(s, open(self.settings, 'w'))
-            r = diced.device_change(self.settings, {'ssh': True})
+            r = prism.device_change(self.settings, {'ssh': True})
             self.assertIn(['systemctl', 'enable', '--now', 'ssh'], ran)
-            self.assertEqual(diced.device_change(self.settings, {'nonsense': 1})['ok'], False)
+            self.assertEqual(prism.device_change(self.settings, {'nonsense': 1})['ok'], False)
             # a name it can't use is turned down
-            r = diced.device_change(self.settings, {'computer': 'My PC!'})
+            r = prism.device_change(self.settings, {'computer': 'My PC!'})
             self.assertTrue(r['problems'])
         finally:
             boot.sh = real_sh
@@ -347,7 +367,7 @@ class DicedTest(unittest.TestCase):
                 boot.open = real_open
 
     def test_screens_inputs_like_a_kvm(self):
-        M = diced.Monitors
+        M = prism.Monitors
         detect = 'Display 1\n   I2C bus:  /dev/i2c-6\n   DRM connector:           card1-DP-1\n   Monitor:                 DEL:DELL U2720Q:ABC123\n\nInvalid display\n   I2C bus:  /dev/i2c-9\n\nDisplay 2\n   I2C bus:  /dev/i2c-7\n   Monitor:  GSM::\n'
         self.assertEqual([(s['n'], s['name'], s['bus']) for s in M.parse_detect(detect)], [(1, 'DELL U2720Q', '/dev/i2c-6'), (2, 'Screen 2', '/dev/i2c-7')])
         caps = 'Model: U2720Q\n   Feature: 10 (Brightness)\n   Feature: 60 (Input Source)\n      Values:\n         1b: Unrecognized value\n         0f: DisplayPort-1\n         11: HDMI-1\n   Feature: 62 (Audio speaker volume)\n      Values: 00: off\n'
@@ -356,7 +376,7 @@ class DicedTest(unittest.TestCase):
         self.assertEqual(M.parse_current('VCP code 0x60 (Input Source                  ): HDMI-1 (sl=0x11)'), 0x11)
         self.assertIsNone(M.parse_current('Display not found'))
         # switching: what DiceOS is on is remembered, and "come back" goes there
-        ran, real_run, real_has, real_glob = [], diced.run, diced.has, diced.glob.glob
+        ran, real_run, real_has, real_glob = [], prism.run, prism.has, prism.glob.glob
         state = {'cur': 0x0F}
 
         def fake_run(cmd, **kw):
@@ -371,10 +391,10 @@ class DicedTest(unittest.TestCase):
                 state['cur'] = int(cmd[-1], 16)
                 return 0, ''
             return 1, ''
-        diced.run, diced.has = fake_run, lambda p: p == 'ddcutil' or real_has(p)
-        diced.glob.glob = lambda pat: ['/dev/i2c-6'] if pat.startswith('/dev/i2c') else real_glob(pat)
+        prism.run, prism.has = fake_run, lambda p: p == 'ddcutil' or real_has(p)
+        prism.glob.glob = lambda pat: ['/dev/i2c-6'] if pat.startswith('/dev/i2c') else real_glob(pat)
         try:
-            m = diced.Monitors()
+            m = prism.Monitors()
             L = m.list()
             self.assertTrue(L['ok'])
             ins = L['screens'][0]['inputs']
@@ -388,16 +408,16 @@ class DicedTest(unittest.TestCase):
             self.assertFalse(m.switch(1, 999)['ok'])
             self.assertFalse(m.switch(40, 0x11)['ok'])
         finally:
-            diced.run, diced.has, diced.glob.glob = real_run, real_has, real_glob
-        diced.has = lambda p: False
+            prism.run, prism.has, prism.glob.glob = real_run, real_has, real_glob
+        prism.has = lambda p: False
         try:
-            self.assertFalse(diced.Monitors().list()['ok'])
+            self.assertFalse(prism.Monitors().list()['ok'])
         finally:
-            diced.has = real_has
+            prism.has = real_has
 
     def test_remote_buttons_and_hdmi_things(self):
         got, closed = [], []
-        keys = diced.PowerKeys(got.append, home=lambda: bool(closed) and closed.pop(), front=lambda: None, voice_key=lambda: 66)
+        keys = prism.PowerKeys(got.append, home=lambda: bool(closed) and closed.pop(), front=lambda: None, voice_key=lambda: 66)
         ev = lambda code, value: struct.pack('llHHi', 0, 0, 1, code, value)
         keys.handle(ev(158, 1) + ev(158, 2) + ev(158, 0))  # Back: down, a repeat (ignored), up
         keys.handle(ev(172, 1) + ev(172, 0))  # Home with nothing on top: Dice's Home
@@ -415,9 +435,9 @@ class DicedTest(unittest.TestCase):
         scan = ['CEC bus information', '===================', 'device #0: TV', 'address:       0.0.0.0', 'active source: no', 'vendor:        Samsung', 'osd string:    TV', 'power status:  on', '',
                 'device #4: Playback 1', 'address:       1.0.0.0', 'active source: yes', 'osd string:    DiceOS', '', 'device #8: Playback 2', 'address:       2.0.0.0', 'active source: no',
                 'vendor:        Sony', 'osd string:    PlayStation 5', 'power status:  standby', '', 'currently active source: Playback 1 (4)']
-        devs = diced.Remote.parse_scan(scan)
+        devs = prism.Remote.parse_scan(scan)
         self.assertEqual([(d['la'], d['name'], d['pa']) for d in devs], [(0, 'TV', '0.0.0.0'), (4, 'DiceOS', '1.0.0.0'), (8, 'PlayStation 5', '2.0.0.0')])
-        r = diced.Remote('/nonexistent/settings.json')
+        r = prism.Remote('/nonexistent/settings.json')
         sent = []
 
         class Pipe:
@@ -440,25 +460,25 @@ class DicedTest(unittest.TestCase):
         self.assertEqual(sent, ['tx 4F:86:20:00', 'tx 48:44:00', 'tx 48:45', 'tx 48:44:27', 'tx 48:45'])
         self.assertFalse(r.key(8, 'nope')['ok'])
         self.assertFalse(r.switch('2.0.0')['ok'])
-        q = diced.queue.Queue()
+        q = prism.queue.Queue()
         r.subs.add(q)
         r.heard("TV (0): power status changed from 'standby' to 'on'")
         self.assertEqual(q.get_nowait(), {'tv': 'on'})
         # Deuce: lookups only from the allowed places; listening needs setting up first
-        self.assertFalse(diced.lookup('https://evil.example/x')['ok'])
-        self.assertFalse(diced.lookup('http://site.api.espn.com/x')['ok'])
-        v = diced.Voice(lambda e: None, diced.Apps())
+        self.assertFalse(prism.lookup('https://evil.example/x')['ok'])
+        self.assertFalse(prism.lookup('http://site.api.espn.com/x')['ok'])
+        v = prism.Voice(lambda e: None, prism.Apps())
         v.ROOT = tempfile.mkdtemp()
         self.assertEqual(v.start()['need'], 'setup')
         self.assertFalse(v.status()['ready'])
 
     def test_antenna_tuner_stays_local(self):
         for h in ('hdhomerun.local', '192.168.1.40', '10.0.0.7', 'hdhomerun', '172.20.1.2'):
-            self.assertTrue(diced.local_host(h), h)
+            self.assertTrue(prism.local_host(h), h)
         for h in ('example.com', '8.8.8.8', '172.40.1.1', 'a b', ''):
-            self.assertFalse(diced.local_host(h), h)
-        self.assertFalse(diced.tuner_lineup('evil.example')['ok'])
-        self.assertFalse(diced.Apps().watch('http://example.com/auto/v4.1', 'x')['ok'])
+            self.assertFalse(prism.local_host(h), h)
+        self.assertFalse(prism.tuner_lineup('evil.example')['ok'])
+        self.assertFalse(prism.Apps().watch('http://example.com/auto/v4.1', 'x')['ok'])
 
     def test_standby_and_wake(self):
         code, r = self.j('POST', '/api/power', {'action': 'standby'})
@@ -469,9 +489,9 @@ class DicedTest(unittest.TestCase):
         self.assertFalse(self.j('GET', '/api/status')[1]['standby'])
 
     def test_moonlight_game_lists(self):
-        self.assertEqual(diced.Apps.parse_games('Desktop\nSteam Big Picture\n\n'), ['Desktop', 'Steam Big Picture'])
-        self.assertEqual(diced.Apps.parse_games('Name, ID, HDR, App collection, Hidden, Direct launch, Boxart URL\n"Desktop", 1, false, false, false, false, \nSteam Big Picture, 2, false, false, false, false, x'), ['Desktop', 'Steam Big Picture'])
-        apps = diced.Apps(root='/nonexistent')
+        self.assertEqual(prism.Apps.parse_games('Desktop\nSteam Big Picture\n\n'), ['Desktop', 'Steam Big Picture'])
+        self.assertEqual(prism.Apps.parse_games('Name, ID, HDR, App collection, Hidden, Direct launch, Boxart URL\n"Desktop", 1, false, false, false, false, \nSteam Big Picture, 2, false, false, false, false, x'), ['Desktop', 'Steam Big Picture'])
+        apps = prism.Apps(root='/nonexistent')
         apps.moonlight = lambda: None
         self.assertEqual(apps.games('pc.local')['need'], 'moonlight')
         apps.moonlight = lambda: ['true']
@@ -484,14 +504,14 @@ class DicedTest(unittest.TestCase):
         self.assertFalse(r['ok'])
 
     def test_tv_remote_keys(self):
-        self.assertEqual(diced.parse_cec_key('DEBUG:   [ 1234]\tkey pressed: select (0) current(ff) duration(0)'), ('a', 'select'))
-        self.assertEqual(diced.parse_cec_key('key pressed: F2 (red) (72) current(ff)'), ('red', 'F2 (red)'))
-        self.assertEqual(diced.parse_cec_key('key pressed: channel up (30)'), ('rb', 'channel up'))
-        self.assertEqual(diced.parse_cec_key('key pressed: 7 (27)'), ('d7', '7'))
-        self.assertIsNone(diced.parse_cec_key('key released: select (0) D:120ms'))
-        self.assertIsNone(diced.parse_cec_key('key pressed: something odd (fe)'))
-        r = diced.Remote('/nonexistent/settings.json')
-        q = diced.queue.Queue()
+        self.assertEqual(prism.parse_cec_key('DEBUG:   [ 1234]\tkey pressed: select (0) current(ff) duration(0)'), ('a', 'select'))
+        self.assertEqual(prism.parse_cec_key('key pressed: F2 (red) (72) current(ff)'), ('red', 'F2 (red)'))
+        self.assertEqual(prism.parse_cec_key('key pressed: channel up (30)'), ('rb', 'channel up'))
+        self.assertEqual(prism.parse_cec_key('key pressed: 7 (27)'), ('d7', '7'))
+        self.assertIsNone(prism.parse_cec_key('key released: select (0) D:120ms'))
+        self.assertIsNone(prism.parse_cec_key('key pressed: something odd (fe)'))
+        r = prism.Remote('/nonexistent/settings.json')
+        q = prism.queue.Queue()
         r.subs.add(q)
         self.assertEqual(r.press('key pressed: up (1) current(ff)'), {'a': 'up', 'key': 'up'})
         self.assertIsNone(r.press('key pressed: up (1) current(ff)'))  # the same press, said twice at once
@@ -499,8 +519,8 @@ class DicedTest(unittest.TestCase):
         self.assertFalse(r.send('format the disk')['ok'])
 
     def test_version_comes_from_the_version_file(self):
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(diced.__file__))), 'VERSION')) as f:
-            self.assertEqual(diced.VERSION, f.read().strip())
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(prism.__file__))), 'VERSION')) as f:
+            self.assertEqual(prism.VERSION, f.read().strip())
 
     def test_shield_keeps_its_own_part_of_the_hosts_file(self):
         d = tempfile.mkdtemp()
@@ -511,7 +531,7 @@ class DicedTest(unittest.TestCase):
                 f.write(mine)
             with open(lst, 'w') as f:
                 f.write('# notes\nads.example.com\ntracker.test\ngithub.com\nnot an address\n')
-            sh = diced.Shield(settings, hosts=hosts, store=os.path.join(d, 'store'), builtin=lst)
+            sh = prism.Shield(settings, hosts=hosts, store=os.path.join(d, 'store'), builtin=lst)
             st = sh.apply()
             with open(hosts) as f:
                 text = f.read()
@@ -529,7 +549,7 @@ class DicedTest(unittest.TestCase):
             sh.change({'system': True})
             self.assertEqual(sh.ours(), 1)
             # the big list, as the web gives it
-            names = diced.Shield.names_in('# Title: StevenBlack\n127.0.0.1 localhost\n0.0.0.0 0.0.0.0\n0.0.0.0 a.ads.test # x\n0.0.0.0 b.ads.test\n0.0.0.0 raw.githubusercontent.com\n')
+            names = prism.Shield.names_in('# Title: StevenBlack\n127.0.0.1 localhost\n0.0.0.0 0.0.0.0\n0.0.0.0 a.ads.test # x\n0.0.0.0 b.ads.test\n0.0.0.0 raw.githubusercontent.com\n')
             self.assertEqual(names, {'a.ads.test', 'b.ads.test'})
             big = '\n'.join('0.0.0.0 ad%d.example.net' % i for i in range(1500))
 
@@ -538,20 +558,20 @@ class DicedTest(unittest.TestCase):
                 def __enter__(self): return self
                 def __exit__(self, *a): return False
                 def read(self, n=-1): return self.body.encode()
-            real = diced.urllib.request.urlopen
-            diced.urllib.request.urlopen = lambda req, timeout=0: Answer(big)
+            real = prism.urllib.request.urlopen
+            prism.urllib.request.urlopen = lambda req, timeout=0: Answer(big)
             try:
                 st = sh.update()
             finally:
-                diced.urllib.request.urlopen = real
+                prism.urllib.request.urlopen = real
             self.assertTrue(st['ok'])
             self.assertEqual(st['big'], 1500)
             self.assertEqual(sh.ours(), 1501)
-            diced.urllib.request.urlopen = lambda req, timeout=0: Answer('0.0.0.0 just.one.test\n')
+            prism.urllib.request.urlopen = lambda req, timeout=0: Answer('0.0.0.0 just.one.test\n')
             try:
                 st = sh.update()                                           # a list that's too short isn't used
             finally:
-                diced.urllib.request.urlopen = real
+                prism.urllib.request.urlopen = real
             self.assertFalse(st['ok'])
             self.assertEqual(sh.ours(), 1501)
         finally:
@@ -568,7 +588,7 @@ class DicedTest(unittest.TestCase):
             sysm.remote.subs.add(q)
         try:
             c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
-            c.request('POST', '/api/browse', body=json.dumps({'url': 'https://example.com/a?b=1'}), headers={'Host': '127.0.0.1:%d' % self.port, 'X-Dice-Open': diced.OPEN_TOKEN})
+            c.request('POST', '/api/browse', body=json.dumps({'url': 'https://example.com/a?b=1'}), headers={'Host': '127.0.0.1:%d' % self.port, 'X-Dice-Open': prism.OPEN_TOKEN})
             r = c.getresponse(); out = json.loads(r.read()); c.close()
             self.assertEqual(out, {'ok': True, 'where': 'serenetab'})
             self.assertEqual(q.get(timeout=2), {'browse': 'https://example.com/a?b=1'})
@@ -581,7 +601,7 @@ class DicedTest(unittest.TestCase):
         code, page = self.req('GET', '/?serene=1', token=False)
         self.assertEqual(code, 200)
         self.assertIn(b'DICE_SERENE', page)
-        self.assertNotIn(diced.TOKEN.encode(), page)
+        self.assertNotIn(prism.TOKEN.encode(), page)
         self.assertNotIn(b'DICE_SYS', page)
 
     def test_deuce_answers_from_the_web(self):
@@ -607,7 +627,7 @@ class DicedTest(unittest.TestCase):
                     self.assertEqual(headers['Authorization'], 'Bearer gsk_testkey12345')
                     return json.dumps({'choices': [{'message': {'content': 'Air scatters blue light the most [1][2].'}}]}), 'application/json'
                 return '<html><body><p>' + 'Blue light has a short wavelength and is scattered by gas molecules. ' * 3 + '</p></body></html>', 'text/html'
-            a = diced.Answers(os.path.join(d, 'settings.json'), fetch=fetch)
+            a = prism.Answers(os.path.join(d, 'settings.json'), fetch=fetch)
             out = a.ask('why is the sky blue')
             self.assertTrue(out['ok'])
             self.assertIsNone(out['ai'])
@@ -635,16 +655,16 @@ class DicedTest(unittest.TestCase):
         try:
             settings, themes = os.path.join(d, 'settings.json'), os.path.join(d, 'themes')
             os.makedirs(os.path.join(themes, 'dice-heaven'))  # the old one goes
-            self.assertEqual(diced.ensure_splash(settings, themes=themes, real=False), 'dice')
+            self.assertEqual(prism.ensure_splash(settings, themes=themes, real=False), 'dice')
             self.assertFalse(os.path.exists(os.path.join(themes, 'dice-heaven')))
             for name in ('dice', 'dice-traced'):
                 self.assertTrue(os.path.isfile(os.path.join(themes, name, name + '.script')))
                 self.assertTrue(os.path.isfile(os.path.join(themes, name, 'restarting.png')))
             self.assertTrue(os.path.isfile(os.path.join(themes, 'dice-traced', 'scene.png')))
-            diced.save_settings(settings, {'looks': 'traced'})
-            self.assertEqual(diced.ensure_splash(settings, themes=themes, real=False), 'dice-traced')
-            diced.save_settings(settings, {'looks': 'heaven'})  # its old name still works
-            self.assertEqual(diced.ensure_splash(settings, themes=themes, real=False), 'dice-traced')
+            prism.save_settings(settings, {'looks': 'traced'})
+            self.assertEqual(prism.ensure_splash(settings, themes=themes, real=False), 'dice-traced')
+            prism.save_settings(settings, {'looks': 'heaven'})  # its old name still works
+            self.assertEqual(prism.ensure_splash(settings, themes=themes, real=False), 'dice-traced')
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -654,7 +674,7 @@ class DicedTest(unittest.TestCase):
             os.makedirs(os.path.join(etc, 'xdg'))
             with open(os.path.join(etc, 'xdg', 'mimeapps.list'), 'w') as f:
                 f.write('[Default Applications]\nimage/png=photos.desktop\nx-scheme-handler/https=firefox.desktop\n\n[Added Associations]\ntext/plain=edit.desktop\n')
-            self.assertTrue(diced.ensure_system_files(etc=etc))
+            self.assertTrue(prism.ensure_system_files(etc=etc))
             with open(os.path.join(etc, 'systemd', 'logind.conf.d', 'dice.conf')) as f:
                 self.assertIn('HandlePowerKey=ignore', f.read())
             # SereneTab is the computer's web browser
@@ -670,9 +690,35 @@ class DicedTest(unittest.TestCase):
             self.assertIn('x-scheme-handler/http=serenetab.desktop', mime)
             self.assertNotIn('firefox', mime)
             self.assertEqual(mime.count('[Default Applications]'), 1)
-            self.assertFalse(diced.ensure_system_files(etc=etc))  # already there
+            self.assertFalse(prism.ensure_system_files(etc=etc))  # already there
         finally:
             shutil.rmtree(etc, ignore_errors=True)
+
+    def test_updates_bring_new_service_files(self):
+        # an update only swaps /opt/dice: Prism puts its new service files in place itself (the old one
+        # still started it as "diced"), but only ones that are there already
+        etc = tempfile.mkdtemp()
+        try:
+            units = os.path.join(etc, 'systemd', 'system')
+            os.makedirs(units)
+            with open(os.path.join(units, 'dice.service'), 'w') as f:
+                f.write('[Service]\nExecStart=/usr/bin/python3 /opt/dice/daemon/diced.py --web /opt/dice/diceweb\n')
+            self.assertTrue(prism.ensure_system_files(etc=etc))
+            with open(os.path.join(units, 'dice.service')) as f:
+                unit = f.read()
+            self.assertIn('daemon/prism.py', unit)
+            self.assertIn('WatchdogSec=', unit)
+            self.assertFalse(os.path.exists(os.path.join(units, 'dice-update.timer')))   # (not one it didn't have)
+            self.assertFalse(prism.ensure_system_files(etc=etc))
+        finally:
+            shutil.rmtree(etc, ignore_errors=True)
+
+    def test_old_name_still_starts_it(self):
+        # computers that updated from before 2.9.3 start daemon/diced.py: it runs Prism
+        here = os.path.dirname(os.path.abspath(__file__))
+        out = subprocess.run([sys.executable, os.path.join(here, 'diced.py'), '--help'], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0)
+        self.assertIn('system helper', out.stdout)
 
     def test_finding_files(self):
         home = tempfile.mkdtemp()
@@ -681,7 +727,7 @@ class DicedTest(unittest.TestCase):
                 full = os.path.join(home, p)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
                 open(full, 'w').close()
-            f = diced.Files.__new__(diced.Files)
+            f = prism.Files.__new__(prism.Files)
             f.user, f.home, f.roots = 'me', os.path.realpath(home), [os.path.realpath(home)]
             got = [x['path'] for x in f.find('essay')]
             self.assertEqual(got, ['~/Documents/essay draft.txt', '~/Documents/old/Essay notes.md'])  # not hidden ones, not node_modules
@@ -693,16 +739,16 @@ class DicedTest(unittest.TestCase):
 
     def test_power_key(self):
         # capabilities/key: words of a long each, most significant first; KEY_POWER is bit 116
-        self.assertIn(116, diced.key_bits('10000000000000 0', 64))
-        self.assertIn(116, diced.key_bits('100000 0 0 0', 32))  # a 32-bit kernel
-        self.assertIn(30, diced.key_bits('1000000000007 ff800000000007ff febeffdfffefffff fffffffffffffffe', 64))  # a keyboard: KEY_A
-        self.assertNotIn(116, diced.key_bits('0'))
-        self.assertEqual(diced.key_bits(''), set())
-        ev = diced.INPUT_EVENT
+        self.assertIn(116, prism.key_bits('10000000000000 0', 64))
+        self.assertIn(116, prism.key_bits('100000 0 0 0', 32))  # a 32-bit kernel
+        self.assertIn(30, prism.key_bits('1000000000007 ff800000000007ff febeffdfffefffff fffffffffffffffe', 64))  # a keyboard: KEY_A
+        self.assertNotIn(116, prism.key_bits('0'))
+        self.assertEqual(prism.key_bits(''), set())
+        ev = prism.INPUT_EVENT
         raw = ev.pack(0, 0, 4, 4, 0x70) + ev.pack(0, 0, 1, 116, 1) + ev.pack(0, 0, 0, 0, 0) + ev.pack(0, 0, 1, 116, 0)
-        self.assertEqual(diced.parse_input_events(raw), [(116, 1), (116, 0)])
+        self.assertEqual(prism.parse_input_events(raw), [(116, 1), (116, 0)])
         got = []
-        pk = diced.PowerKeys(got.append, root='/nonexistent')
+        pk = prism.PowerKeys(got.append, root='/nonexistent')
         pk.handle(raw)
         pk.handle(raw)  # the same press from a second device, at once
         self.assertEqual(got, [{'a': 'power', 'key': 'Power'}])
@@ -715,7 +761,7 @@ class DicedTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn('available', r)
         c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
-        c.request('GET', '/api/events', headers={'X-Dice': diced.TOKEN})
+        c.request('GET', '/api/events', headers={'X-Dice': prism.TOKEN})
         res = c.getresponse()
         self.assertEqual(res.status, 200)
         self.assertEqual(res.getheader('Content-Type'), 'text/event-stream')
@@ -728,33 +774,33 @@ class DicedTest(unittest.TestCase):
         c.close()
 
     def test_bluetooth_lists(self):
-        devs = diced.parse_bt_devices('Device 5C:BA:37:1F:20:8A Wireless Controller\nDevice 00:1b:66:a2:4c:17 Speaker\nnot a device\nDevice 5C:BA:37:1F:20:8A Wireless Controller')
+        devs = prism.parse_bt_devices('Device 5C:BA:37:1F:20:8A Wireless Controller\nDevice 00:1b:66:a2:4c:17 Speaker\nnot a device\nDevice 5C:BA:37:1F:20:8A Wireless Controller')
         self.assertEqual([d['mac'] for d in devs], ['5C:BA:37:1F:20:8A', '00:1B:66:A2:4C:17'])
-        info = diced.parse_bt_info('Device 5C:BA:37:1F:20:8A (public)\n\tName: Wireless Controller\n\tIcon: input-gaming\n\tPaired: yes\n\tTrusted: yes\n\tConnected: no\n\tBattery Percentage: 0x50 (80)')
+        info = prism.parse_bt_info('Device 5C:BA:37:1F:20:8A (public)\n\tName: Wireless Controller\n\tIcon: input-gaming\n\tPaired: yes\n\tTrusted: yes\n\tConnected: no\n\tBattery Percentage: 0x50 (80)')
         self.assertEqual((info['paired'], info['connected'], info['icon'], info['battery']), (True, False, 'input-gaming', 80))
-        self.assertTrue(diced.bt_worked(0, 'Attempting to pair with X\nPairing successful'))
-        self.assertFalse(diced.bt_worked(1, 'Failed to pair: org.bluez.Error.AuthenticationFailed'))
-        self.assertIn('pairing mode', diced.friendly_bt('Failed to pair: org.bluez.Error.AuthenticationFailed'))
+        self.assertTrue(prism.bt_worked(0, 'Attempting to pair with X\nPairing successful'))
+        self.assertFalse(prism.bt_worked(1, 'Failed to pair: org.bluez.Error.AuthenticationFailed'))
+        self.assertIn('pairing mode', prism.friendly_bt('Failed to pair: org.bluez.Error.AuthenticationFailed'))
 
     def test_bluetooth_only_takes_real_addresses(self):
-        real_has = diced.has
-        diced.has = lambda p: True if p == 'bluetoothctl' else real_has(p)
+        real_has = prism.has
+        prism.has = lambda p: True if p == 'bluetoothctl' else real_has(p)
         try:
             for mac in ('', 'AA:BB', '5C:BA:37:1F:20:8A; reboot', '../../etc'):
                 code, r = self.j('POST', '/api/bluetooth', {'action': 'pair', 'mac': mac})
                 self.assertFalse(r['ok'])
                 self.assertIn("isn't a Bluetooth device", r['error'])
         finally:
-            diced.has = real_has
+            prism.has = real_has
 
     def test_screenshot_needs_grim_and_a_screen(self):
         code, r = self.j('POST', '/api/screenshot', {})
         self.assertEqual(code, 200)
-        if not diced.has('grim'):
+        if not prism.has('grim'):
             self.assertIn('grim', r['error'])
 
     def test_nm_fields(self):
-        self.assertEqual(diced.split_nm(r'yes:My\:Net:80'), ['yes', 'My:Net', '80'])
+        self.assertEqual(prism.split_nm(r'yes:My\:Net:80'), ['yes', 'My:Net', '80'])
 
     def ws_open(self, token):
         s = socket.create_connection(('127.0.0.1', self.port), timeout=10)
@@ -773,9 +819,9 @@ class DicedTest(unittest.TestCase):
         s, head, key = self.ws_open('nope')
         self.assertIn(b' 403 ', head.split(b'\r\n')[0])
         s.close()
-        s, head, key = self.ws_open(diced.TOKEN)
+        s, head, key = self.ws_open(prism.TOKEN)
         self.assertIn(b' 101 ', head.split(b'\r\n')[0])
-        self.assertIn(diced.ws_accept(key).encode(), head)
+        self.assertIn(prism.ws_accept(key).encode(), head)
         mask = os.urandom(4)
         msg = b'echo dice-$((6*7))\n'
         s.sendall(bytes([0x82, 0x80 | len(msg)]) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(msg)))
@@ -794,23 +840,54 @@ class DicedTest(unittest.TestCase):
 
 
 
+class WatchdogTest(unittest.TestCase):
+    """Prism tells systemd it's fine only when it answered itself (dice.service's WatchdogSec)."""
+    def test_sd_notify(self):
+        import socket as so
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, 'notify')
+        rx = so.socket(so.AF_UNIX, so.SOCK_DGRAM)
+        rx.bind(path)
+        rx.settimeout(2)
+        try:
+            self.assertTrue(prism.sd_notify('WATCHDOG=1', path))
+            self.assertEqual(rx.recv(64), b'WATCHDOG=1')
+        finally:
+            rx.close()
+        self.assertFalse(prism.sd_notify('WATCHDOG=1', ''))
+
+    def test_pings_only_when_it_answers(self):
+        said = []
+        self.assertIsNone(prism.keep_watchdog(1, usec='', ask=lambda: True, notify=said.append))
+        prism.keep_watchdog(1, usec='180000000', ask=lambda: False, notify=said.append, forever=False).join(5)
+        self.assertEqual(said, [])
+        prism.keep_watchdog(1, usec='180000000', ask=lambda: True, notify=said.append, forever=False).join(5)
+        self.assertEqual(said, ['WATCHDOG=1'])
+
+    def test_service_has_the_watchdog(self):
+        unit = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'system', 'dice.service')).read()
+        self.assertIn('WatchdogSec=', unit)
+        self.assertIn('Restart=always', unit)
+        self.assertIn('StartLimitIntervalSec=0', unit)
+
+
 class DiceLinkTest(unittest.TestCase):
     def test_magic_packet(self):
-        p = diced.wol_packet('A4:BB:6D:12:34:56')
+        p = prism.wol_packet('A4:BB:6D:12:34:56')
         self.assertEqual(len(p), 102)
         self.assertEqual(p[:6], b'\xff' * 6)
         self.assertEqual(p[6:12], bytes.fromhex('a4bb6d123456'))
         self.assertEqual(p[-6:], bytes.fromhex('a4bb6d123456'))
-        self.assertEqual(diced.wol_packet('a4-bb-6d-12-34-56'), p)
+        self.assertEqual(prism.wol_packet('a4-bb-6d-12-34-56'), p)
         with self.assertRaises(ValueError):
-            diced.wol_packet('not a mac')
+            prism.wol_packet('not a mac')
 
     def test_typing_a_paragraph(self):
-        keys = diced.link_text_keys('Hi! 42\n')
+        keys = prism.link_text_keys('Hi! 42\n')
         self.assertEqual(keys, [('KeyH', True), ('KeyI', False), ('Digit1', True), ('Space', False), ('Digit4', False), ('Digit2', False), ('Enter', False)])
-        self.assertEqual(diced.link_text_keys('\u00e9\u263a'), [])  # what a US keyboard can't type is skipped
-        for name, _ in diced.link_text_keys('The quick brown fox: {"jumps"} over <the> lazy dog? ~_+|'):
-            self.assertIn(name, diced.LINK_KEYS)
+        self.assertEqual(prism.link_text_keys('\u00e9\u263a'), [])  # what a US keyboard can't type is skipped
+        for name, _ in prism.link_text_keys('The quick brown fox: {"jumps"} over <the> lazy dog? ~_+|'):
+            self.assertIn(name, prism.LINK_KEYS)
 
     def test_the_wired_card_comes_first(self):
         net = tempfile.mkdtemp()
@@ -825,10 +902,10 @@ class DiceLinkTest(unittest.TestCase):
         card('wlan0', 'aa:aa:aa:aa:aa:aa', wireless=True)
         card('eth0', 'bb:bb:bb:bb:bb:bb', up=False)
         os.makedirs(os.path.join(net, 'lo'))
-        self.assertEqual(diced.LinkHost(net).card(), {'iface': 'eth0', 'mac': 'bb:bb:bb:bb:bb:bb', 'wired': True})
+        self.assertEqual(prism.LinkHost(net).card(), {'iface': 'eth0', 'mac': 'bb:bb:bb:bb:bb:bb', 'wired': True})
         shutil.rmtree(os.path.join(net, 'eth0'))
-        self.assertEqual(diced.LinkHost(net).card()['iface'], 'wlan0')
-        self.assertIsNone(diced.LinkHost(os.path.join(net, 'none')).card())
+        self.assertEqual(prism.LinkHost(net).card()['iface'], 'wlan0')
+        self.assertIsNone(prism.LinkHost(os.path.join(net, 'none')).card())
         shutil.rmtree(net, ignore_errors=True)
 
     def test_waking_sends_packets(self):
@@ -836,7 +913,7 @@ class DiceLinkTest(unittest.TestCase):
         rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         rx.bind(('127.0.0.1', 0))
         port = rx.getsockname()[1]
-        host = diced.LinkHost()
+        host = prism.LinkHost()
         real = socket.socket.sendto
         def sendto(sock, data, addr):
             got.append((data, addr))
@@ -849,12 +926,12 @@ class DiceLinkTest(unittest.TestCase):
             rx.close()
         self.assertTrue(r['ok'])
         self.assertIn(('127.0.0.1', 9), [a for _, a in got])
-        self.assertTrue(all(d == diced.wol_packet('a4:bb:6d:12:34:56') for d, _ in got))
+        self.assertTrue(all(d == prism.wol_packet('a4:bb:6d:12:34:56') for d, _ in got))
         self.assertTrue(port)
 
     def test_the_virtual_keyboard_speaks_linux(self):
         # the events written for a key press: (time, EV_KEY, KEY_A, 1) then a SYN
-        inp = diced.LinkInput()
+        inp = prism.LinkInput()
         r, w = os.pipe()
         inp.keys = w
         inp.mouse = w
@@ -862,12 +939,12 @@ class DiceLinkTest(unittest.TestCase):
         size = struct.calcsize('llHHi')
         data = os.read(r, size * 2)
         _, _, t, c, v = struct.unpack('llHHi', data[:size])
-        self.assertEqual((t, c, v), (diced.EV_KEY, 30, 1))
-        self.assertEqual(struct.unpack('llHHi', data[size:])[2:], (diced.EV_SYN, 0, 0))
+        self.assertEqual((t, c, v), (prism.EV_KEY, 30, 1))
+        self.assertEqual(struct.unpack('llHHi', data[size:])[2:], (prism.EV_SYN, 0, 0))
         self.assertEqual(inp.held, {30})
         inp.handle({'t': 'm', 'x': 0.5, 'y': 1})
         _, _, t, c, v = struct.unpack('llHHi', os.read(r, size * 3)[:size])
-        self.assertEqual((t, c, v), (diced.EV_ABS, 0, diced.ABS_MAX // 2))
+        self.assertEqual((t, c, v), (prism.EV_ABS, 0, prism.ABS_MAX // 2))
         inp.handle({'t': 'k', 'c': 'NoSuchKey', 'd': 1})  # ignored
         inp.mouse = inp.keys = None
         os.close(r)
@@ -877,7 +954,7 @@ class DiceLinkTest(unittest.TestCase):
 class WantedAppsTest(unittest.TestCase):
     def test_the_apps_picked_on_the_website_install_in_diced(self):
         tmp = tempfile.mkdtemp()
-        apps = diced.Apps(root=tmp, wanted=os.path.join(tmp, 'wanted.json'))
+        apps = prism.Apps(root=tmp, wanted=os.path.join(tmp, 'wanted.json'))
         apps.want(['org.videolan.VLC', 'bad id', 'com.valvesoftware.Steam'])
         self.assertEqual(json.load(open(apps.wanted)), ['org.videolan.VLC', 'com.valvesoftware.Steam'])
         got, done = [], {'org.videolan.VLC': 'done', 'com.valvesoftware.Steam': 'failed'}
@@ -896,14 +973,14 @@ class WantedAppsTest(unittest.TestCase):
 
     def test_waits_for_the_internet(self):
         tmp = tempfile.mkdtemp()
-        apps = diced.Apps(root=tmp, wanted=os.path.join(tmp, 'wanted.json'))
+        apps = prism.Apps(root=tmp, wanted=os.path.join(tmp, 'wanted.json'))
         apps.want(['org.videolan.VLC'])
         apps.online = lambda: False
         self.assertFalse(apps.install_wanted())
-        self.assertTrue(diced.Apps(root=tmp, wanted=os.path.join(tmp, 'none.json')).install_wanted())
+        self.assertTrue(prism.Apps(root=tmp, wanted=os.path.join(tmp, 'none.json')).install_wanted())
 
     def test_an_app_that_stops_straight_away_says_why(self):
-        apps = diced.Apps(root='/nonexistent')
+        apps = prism.Apps(root='/nonexistent')
         r = apps.launch([sys.executable, '-c', 'import sys; print("error: cannot open display"); sys.exit(1)'], 'GIMP', 'app', 'org.gimp.GIMP', watch=5)
         self.assertFalse(r['ok'])
         self.assertIn('GIMP stopped straight away: cannot open display', r['error'])
@@ -914,7 +991,7 @@ class WantedAppsTest(unittest.TestCase):
 class DoorbellTest(unittest.TestCase):
     def bell(self, standby=True):
         ev, woke, wol = [], [], []
-        b = diced.Doorbell(lambda: standby, lambda: woke.append(1), wol.append, ev.append)
+        b = prism.Doorbell(lambda: standby, lambda: woke.append(1), wol.append, ev.append)
         b.thread = threading.current_thread()  # (no background loop in the tests)
         return b, ev, woke, wol
 
@@ -997,7 +1074,7 @@ class FirstStartTest(unittest.TestCase):
         fake = pwd.struct_passwd(('dice', 'x', 1000, 1000, '', '/home/dice', '/usr/sbin/nologin'))
         pwd.getpwnam = lambda name: fake
         try:
-            self.assertEqual(diced.user_env('dice')['SHELL'], '/bin/bash')
+            self.assertEqual(prism.user_env('dice')['SHELL'], '/bin/bash')
         finally:
             pwd.getpwnam = real
 
@@ -1037,14 +1114,14 @@ class FirstStartTest(unittest.TestCase):
         # Raspberry Pi OS starts with Wi-Fi off: looking for networks switches it on first
         ran = []
         answers = {('nmcli', 'radio', 'wifi'): (0, 'disabled\n')}
-        real_run, real_has, real_sleep = diced.run, diced.has, diced.time.sleep
-        diced.run = lambda cmd, **kw: (ran.append(cmd), answers.get(tuple(cmd), (0, '*:Home Net:80:WPA2\n:Cafe:40:--\n')))[1]
-        diced.has = lambda name: True
-        diced.time.sleep = lambda s: None
+        real_run, real_has, real_sleep = prism.run, prism.has, prism.time.sleep
+        prism.run = lambda cmd, **kw: (ran.append(cmd), answers.get(tuple(cmd), (0, '*:Home Net:80:WPA2\n:Cafe:40:--\n')))[1]
+        prism.has = lambda name: True
+        prism.time.sleep = lambda s: None
         try:
-            nets = diced.System.wifi_list(diced.System.__new__(diced.System))
+            nets = prism.System.wifi_list(prism.System.__new__(prism.System))
         finally:
-            diced.run, diced.has, diced.time.sleep = real_run, real_has, real_sleep
+            prism.run, prism.has, prism.time.sleep = real_run, real_has, real_sleep
         self.assertIn(['rfkill', 'unblock', 'wifi'], ran)
         self.assertIn(['nmcli', 'radio', 'wifi', 'on'], ran)
         self.assertLess(ran.index(['nmcli', 'radio', 'wifi', 'on']), ran.index(['nmcli', 'dev', 'wifi', 'rescan']))
@@ -1197,13 +1274,13 @@ class FakeOllama(threading.Thread):
 
 
 class BrainTest(unittest.TestCase):
-    # its own diced, set up like DicedTest's (without running DicedTest's tests again)
+    # its own Prism, set up like DicedTest's (without running DicedTest's tests again)
     setUpClass = classmethod(DicedTest.setUpClass.__func__)
     tearDownClass = classmethod(DicedTest.tearDownClass.__func__)
     req = DicedTest.req
     j = DicedTest.j
     def test_the_brain_is_picked_for_the_computer(self):
-        pick = diced.brain_pick
+        pick = prism.brain_pick
         self.assertEqual(pick({'pi': True, 'ram': 7.8}), 'qwen3.5:4b')
         self.assertEqual(pick({'pi': True, 'ram': 3.8}), 'qwen3.5:2b')
         self.assertEqual(pick({'pi': True, 'ram': 15.8}), 'qwen3.5:4b')  # a Pi is too slow for more
@@ -1218,8 +1295,8 @@ class BrainTest(unittest.TestCase):
     def test_deuce_talks_to_the_brain_a_few_words_at_a_time(self):
         fake = FakeOllama()
         fake.start()
-        old = diced.OLLAMA
-        diced.OLLAMA = 'http://127.0.0.1:%d' % fake.httpd.server_address[1]
+        old = prism.OLLAMA
+        prism.OLLAMA = 'http://127.0.0.1:%d' % fake.httpd.server_address[1]
         try:
             code, st = self.j('GET', '/api/brain')
             self.assertEqual(code, 200)
@@ -1248,28 +1325,28 @@ class BrainTest(unittest.TestCase):
             code, _ = self.req('POST', '/api/brain/chat', {'messages': msgs}, token=False)
             self.assertEqual(code, 403)
             # fetching a model shows how far along it is, then picks it
-            b = diced.Brain(self.settings)
+            b = prism.Brain(self.settings)
             b.pull('qwen3.5:9b')
             self.assertIsNone(b.busy)
             self.assertIsNone(b.error)
             self.assertEqual(b.cfg()['model'], 'qwen3.5:9b')
         finally:
-            diced.OLLAMA = old
+            prism.OLLAMA = old
             fake.httpd.shutdown()
 
     def test_without_the_brain_deuce_says_how_to_set_it_up(self):
-        old = diced.OLLAMA
-        diced.OLLAMA = 'http://127.0.0.1:9'  # nothing there
+        old = prism.OLLAMA
+        prism.OLLAMA = 'http://127.0.0.1:9'  # nothing there
         try:
             code, st = self.j('GET', '/api/brain')
             self.assertFalse(st['running'])
             self.assertFalse(st['ready'])
-            self.assertIn(st['recommended'], diced.BRAIN_TAGS)
+            self.assertIn(st['recommended'], prism.BRAIN_TAGS)
             code, r = self.j('POST', '/api/brain/chat', {'messages': [{'role': 'user', 'content': 'hi'}]})
             self.assertEqual(code, 503)
             self.assertIn('Settings, Deuce', r['error'])
         finally:
-            diced.OLLAMA = old
+            prism.OLLAMA = old
 
     def test_gossip_passes_through_to_its_relay(self):
         import http.server
@@ -1290,8 +1367,8 @@ class BrainTest(unittest.TestCase):
                 self.wfile.write(out)
         relay = http.server.HTTPServer(('127.0.0.1', 0), Relay)
         threading.Thread(target=relay.serve_forever, daemon=True).start()
-        old = diced.GOSSIP_RELAY
-        diced.GOSSIP_RELAY = 'http://127.0.0.1:%d/api' % relay.server_address[1]
+        old = prism.GOSSIP_RELAY
+        prism.GOSSIP_RELAY = 'http://127.0.0.1:%d/api' % relay.server_address[1]
         try:
             code, r = self.j('POST', '/api/gossip', {'t': 'hello'})
             self.assertEqual((code, r['t'], r['nonce']), (200, 'ok', 'n0nce'))
@@ -1301,7 +1378,7 @@ class BrainTest(unittest.TestCase):
             self.assertEqual(r['code'], 'bad_request')
             self.assertEqual([m['t'] for m in seen], ['hello', 'poll'])
         finally:
-            diced.GOSSIP_RELAY = old
+            prism.GOSSIP_RELAY = old
             relay.shutdown()
 
     def test_axiom_subscribes_to_calendars_only(self):
@@ -1327,8 +1404,8 @@ class BrainTest(unittest.TestCase):
             code, r = self.j('GET', '/api/calendar?url=' + urllib.parse.quote('http://127.0.0.1:%d/page' % port))
             self.assertFalse(r['ok'])
             self.assertIn('isn\'t a calendar', r['error'])
-            self.assertFalse(diced.fetch_calendar('file:///etc/passwd')['ok'])
-            self.assertFalse(diced.fetch_calendar('http://127.0.0.1:%d/school.ics' % port, limit=10)['ok'])
+            self.assertFalse(prism.fetch_calendar('file:///etc/passwd')['ok'])
+            self.assertFalse(prism.fetch_calendar('http://127.0.0.1:%d/school.ics' % port, limit=10)['ok'])
         finally:
             srv.shutdown()
 
@@ -1336,7 +1413,7 @@ class BrainTest(unittest.TestCase):
         for url in ('http://127.0.0.1:11434/api/tags', 'http://192.168.1.1/', 'http://localhost/', 'http://router/', 'file:///etc/passwd', 'http://[::1]/'):
             code, r = self.j('POST', '/api/read', {'url': url})
             self.assertEqual(code, 400, url)
-        self.assertTrue(diced.is_private_url('http://10.0.0.5/admin'))
+        self.assertTrue(prism.is_private_url('http://10.0.0.5/admin'))
 
 
 if __name__ == '__main__':

@@ -4,7 +4,7 @@
 //   Guide, the four colours, channel up and down, play and pause, volume, the
 //   numbers, which tune Live channels) become DiceTV buttons. Red is Channels, green Axiom, yellow the
 //   weather and blue Quick settings, on every remote.
-// - On DiceOS the TV's own remote works through the HDMI cable (HDMI-CEC): diced
+// - On DiceOS the TV's own remote works through the HDMI cable (HDMI-CEC): Prism
 //   passes its presses here as a stream of events (/api/events).
 // - An on-screen keyboard comes up for typing with a remote or a controller.
 // - A small bar shows the volume when it changes.
@@ -247,7 +247,7 @@
     return fire0.call(D.input, a, src);
   };
 
-  // ---- the remote's own Back, Home and microphone buttons (diced reads them straight from it) -------
+  // ---- the remote's own Back, Home and microphone buttons (Prism reads them straight from it) -------
   //   Back: back (held: Home)   Home: Home, or closes an app on top (held: Quick access)
   //   Microphone: Deuce listens while it's held (a quick press: until you stop talking)
   const downs = {};
@@ -266,7 +266,7 @@
     if (downs[ev.a] > 0) D.input.fire(ev.a, 'remote');
     downs[ev.a] = 0;
   }
-  // when diced reads these buttons itself, the browser's copies of them (which can also mean
+  // when Prism reads these buttons itself, the browser's copies of them (which can also mean
   // "go back a page") are ignored
   D.keyFirst.push((e) => {
     if (!D.sys || !D.sys.status || !D.sys.status.remote_keys || !/^(BrowserBack|BrowserHome|BrowserSearch|GoBack)$/.test(e.key)) return false;
@@ -284,7 +284,7 @@
     if (ev.tv === 'on') { if (D.asleep) D.wake(); return; }
     if (ev.learned != null) { D.emit('learned', ev.learned); return; }
     if (ev.voice) { D.emit('voice', ev.voice); return; }
-    if (ev.link) { D.emit('link-ev', ev.link); return; } // DiceLink's doorbell, heard by diced
+    if (ev.link) { D.emit('link-ev', ev.link); return; } // DiceLink's doorbell, heard by Prism
     // Super + Esc, or Home on the remote, with a website's window on top: that window closes
     if (ev.closepop) { if (D.sys && D.sys.closePopup) D.sys.closePopup(); return; }
     if (ev.a === 'home' && D.sys && D.sys.hasPopup) {

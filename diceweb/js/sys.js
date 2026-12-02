@@ -1,5 +1,5 @@
 // System mode: when DiceWeb runs on a Raspberry Pi or a PC as Dice, the computer's helper
-// (diced) puts a secret in the page (window.DICE_SYS). Then the Terminal is
+// (Prism) puts a secret in the page (window.DICE_SYS). Then the Terminal is
 // real, Files shows real files, and Settings changes real Wi-Fi, sound,
 // brightness and power. Anywhere else, Dice.sys is null and DiceWeb carries
 // on as a browser console.
@@ -66,7 +66,7 @@
       if (!s || !s.version) return;
       Sys.status = s; D.emit('sys', s);
       // DiceOS was updated underneath this screen: pick the new one up (when nothing's being typed).
-      // "Updated" means diced's version changed since this page was served (window.DICE_SYS),
+      // "Updated" means Prism's version changed since this page was served (window.DICE_SYS),
       // not that it differs from DiceWeb's own number: DiceOS and DiceWeb can have different
       // version numbers, and comparing those made the screen reload every few seconds, forever.
       const newer = !!info.version && String(s.version) !== String(info.version);
@@ -80,4 +80,19 @@
   }
   poll();
   setInterval(poll, 5000);
+  // "I'm up", to DiceOS, now and every 20 seconds: if the desktop never says so after starting (or goes
+  // quiet), DiceOS starts it again (bin/dice-keepup). "drawn": a frame got drawn just now, so the screen
+  // isn't just black (with the screen off, it can't be: that's fine once it has been up).
+  const beat = () => {
+    let drawn = false;
+    requestAnimationFrame(() => { drawn = true; });
+    setTimeout(() => { call('POST', '/api/desk/beat', { drawn }); }, 1200);
+  };
+  setTimeout(beat, 2000);
+  setInterval(beat, 20000);
+  // started again without the graphics chip, after it didn't come up with it: say so, once
+  if (/[?&]safe=1\b/.test(location.search)) {
+    setTimeout(() => D.toast({ icon: 'tv', c: '#f5c431', title: 'The screen had trouble starting',
+      text: 'So DiceOS started it without the graphics chip this time. It tries the chip again after a restart.' }), 6000);
+  }
 })();

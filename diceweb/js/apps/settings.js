@@ -563,7 +563,7 @@
     // from the computer up, as it is right now. The DiceOS page on the website opens the same die.
     function thisDice() {
       if (!window.DiceGL) return;
-      const box = h('<div class="srow tdice"><canvas aria-label="The Dice die. Drag it to turn it."></canvas><div class="tdice-side"><b>This Dice</b><span class="muted">Drag the die to turn it. Open it up: inside is every part of this Dice, wired to diced up the middle, and here is how each one is right now.</span><button class="b small" data-nav data-key="ab:open">Open it up</button><ol class="tdice-l" hidden></ol></div></div>');
+      const box = h('<div class="srow tdice"><canvas aria-label="The Dice die. Drag it to turn it."></canvas><div class="tdice-side"><b>This Dice</b><span class="muted">Drag the die to turn it. Open it up: inside is every part of this Dice, wired to Prism up the middle, and here is how each one is right now.</span><button class="b small" data-nav data-key="ab:open">Open it up</button><ol class="tdice-l" hidden></ol></div></div>');
       pane.appendChild(box);
       const cv = box.querySelector('canvas');
       const light = document.documentElement.dataset.look !== 'dark';
@@ -575,12 +575,12 @@
       const L = [
         ['Your computer', '#f06b1f', st.model || (D.sys ? 'This computer' : 'This browser, on ' + (navigator.platform || 'this computer'))],
         ['Linux', '#e5544a', D.sys && !D.sys.info.emulated ? 'Debian underneath' : 'Not here: this is DiceWeb, in a browser'],
-        ['diced', '#f5c431', D.sys ? 'DiceOS ' + (st.version || D.sys.info.version || '') : 'Only on DiceOS'],
+        ['Prism', '#f5c431', D.sys ? 'DiceOS ' + (st.version || D.sys.info.version || '') : 'Only on DiceOS'],
         ['The screen', '#8fd16a', screen.width + ' × ' + screen.height + (document.documentElement.classList.contains('lite') ? ', Smooth glass' : ', full glass')],
         ['DiceWeb', '#2bc4b2', 'Version ' + D.version],
         ['Shield', '#3a9be8', D.shield && D.shield.available() ? 'Keeping ads out' : 'Only on DiceOS'],
         ['Deuce', '#4b7bec', st.voice ? 'Listening on this computer' : 'Ready when you ask (Super + C)'],
-        ['DiceLink', '#d39cf5', D.link && D.link.conf ? on(D.link.conf().on) + (D.link.conf().on && D.link.diced ? ', doorbell on' : '') : 'Off'],
+        ['DiceLink', '#d39cf5', D.link && D.link.conf ? on(D.link.conf().on) + (D.link.conf().on && D.link.prism ? ', doorbell on' : '') : 'Off'],
         ['Dice Cloud', '#ff707a', D.cloud && D.cloud.on ? on(D.cloud.on()) : 'Off'],
       ];
       const list = box.querySelector('.tdice-l');

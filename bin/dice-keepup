@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""dice-keepup: runs the desktop (DiceWeb, in Chromium) and makes sure it really comes up.
+
+Started by dice-session, inside cage:  dice-keepup --profile DIR -- chromium --kiosk ...
+
+Before, the screen could stay black with just the pointer on it: cage was up, but the desktop never
+drew (DiceOS's helper slow to answer, or Chromium's drawing with the graphics chip failing), and
+nothing noticed. Now:
+  1. it waits for the helper (Prism) to answer, then starts Chromium;
+  2. the desktop says it's up, and that it has drawn, every 20 seconds (DiceWeb's sys.js, to Prism);
+  3. if it hasn't said so 150 seconds after Chromium started, or goes quiet for 150 seconds later,
+     Chromium is stopped, and the screen (cage, then this) starts again by itself;
+  4. after two tries like that since the computer started, it starts without the graphics chip
+     ("safe"), and stays that way until the next restart (the desktop says so, in a note);
+  5. Chromium's own "already open" lock, left over from a hard stop, is cleared first.
+All of it is written to the journal (dice-report puts that in DICE-LAST-START.txt on bootfs).
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+
+HEALTH = os.environ.get('DICE_HEALTH', 'http://127.0.0.1:7070/healthz?desk=1')
+WAIT_HELPER = 120   # seconds to wait for Prism before starting Chromium anyway
+FIRST = 150         # seconds for the desktop to say it's up (and drawn), after Chromium starts
+QUIET = 150         # seconds without a word from the desktop, once it's been up
+TRIES_SAFE = 2      # failed starts (this boot) before starting without the graphics chip
+GPU_ON = ('--ignore-gpu-blocklist', '--enable-gpu-rasterization')
+
+
+def say(msg):
+    print('dice-keepup: ' + msg, file=sys.stderr, flush=True)
+
+
+def boot_id():
+    try:
+        with open('/proc/sys/kernel/random/boot_id') as f:
+            return f.read().strip()
+    except OSError:
+        return 'unknown'
+
+
+def load_state(path, boot):
+    """This start's tries, and whether it's drawing without the graphics chip: forgotten at a restart."""
+    try:
+        with open(path) as f:
+            s = json.load(f)
+        if s.get('boot') == boot:
+            return {'boot': boot, 'tries': int(s.get('tries', 0)), 'safe': bool(s.get('safe'))}
+    except (OSError, ValueError, TypeError):
+        pass
+    return {'boot': boot, 'tries': 0, 'safe': False}
+
+
+def save_state(path, s):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + '.tmp', 'w') as f:
+            json.dump(s, f)
+        os.replace(path + '.tmp', path)
+    except OSError:
+        pass
+
+
+def probe(url=HEALTH):
+    """None if Prism isn't answering; 'old' if it's a Prism that doesn't know (nothing to go on); otherwise
+    (seconds since the desktop last spoke, seconds since it last said it had drawn), either of them None
+    if it hasn't since Prism started."""
+    try:
+        with urllib.request.urlopen(url, timeout=4) as r:
+            body = r.read().decode('utf-8', 'replace')
+    except Exception:  # noqa: BLE001 (not answering, for whatever reason)
+        return None
+    try:
+        d = json.loads(body)
+    except ValueError:
+        return 'old'
+    if not isinstance(d, dict) or 'desk' not in d:
+        return 'old'
+    return (d.get('desk'), d.get('drawn'))
+
+
+def safe_args(args):
+    """Chromium's arguments, drawing without the graphics chip."""
+    out = [a for a in args if a not in GPU_ON and a != '--disable-gpu-rasterization']
+    out.insert(1, '--disable-gpu')
+    return out
+
+
+def mark_safe(args):
+    """The desktop's address, with a note that it's drawing without the graphics chip (it says so)."""
+    out = []
+    for a in args:
+        if a.startswith('--app=http') and 'safe=1' not in a:
+            a += ('&' if '?' in a else '?') + 'safe=1'
+        out.append(a)
+    return out
+
+
+def clear_locks(profile):
+    """Chromium's "already open" lock and socket: left behind by a hard stop, they can keep it from opening."""
+    for name in ('SingletonLock', 'SingletonSocket', 'SingletonCookie'):
+        p = os.path.join(profile, name)
+        try:
+            if os.path.islink(p) or os.path.exists(p):
+                os.remove(p)
+        except OSError:
+            pass
+
+
+def watch(proc, ask, clock, sleep, first=FIRST, quiet=QUIET, every=3.0):
+    """Watches Chromium until it stops by itself ('exited'), the desktop never comes up ('never-up'),
+    or it goes quiet ('went-quiet'). ask() is probe(); clock() is a monotonic clock."""
+    start = clock()
+    up = False
+    last_word = None   # (on our clock) when the desktop last spoke
+    last_down = None   # when Prism last wasn't answering (the desktop can't speak then: not its fault)
+    while True:
+        if proc.poll() is not None:
+            return 'exited', up
+        now = clock()
+        got = ask()
+        if got == 'old':
+            up = True   # (a Prism that can't tell: just run it, the way it used to)
+        elif got is None:
+            last_down = now
+        else:
+            desk, drawn = got
+            since = now - start
+            if desk is not None and desk <= since + 1:
+                last_word = max(last_word or 0, now - desk)
+            if not up and drawn is not None and drawn <= since + 1:
+                up = True
+                say('the desktop is up (%.0f s)' % since)
+            if not up and since > first:
+                return 'never-up', up
+            settled = last_down is None or now - last_down > 45
+            if up and settled and now - (last_word if last_word is not None else start) > quiet:
+                return 'went-quiet', up
+        # (Prism not answering: not the desktop's fault. systemd keeps Prism going: see dice.service)
+        sleep(every)
+
+
+def stop(proc, wait=6):
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=wait)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    except OSError:
+        pass
+
+
+def main(argv=None, state_path=None, ask=probe, clock=time.monotonic, sleep=time.sleep, popen=subprocess.Popen, boot=None, signals=True):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    profile = None
+    if '--profile' in argv:
+        i = argv.index('--profile')
+        profile = argv[i + 1]
+        del argv[i:i + 2]
+    if '--' in argv:
+        argv = argv[argv.index('--') + 1:]
+    if not argv:
+        say('usage: dice-keepup [--profile DIR] -- chromium ...')
+        return 2
+    state_path = state_path or os.path.join(os.path.expanduser('~'), '.config', 'dice', 'keepup.json')
+    st = load_state(state_path, boot or boot_id())
+    if st['tries'] >= TRIES_SAFE and not st['safe']:
+        st['safe'] = True
+        say('the desktop didn\'t come up %d times: starting it without the graphics chip until the next restart' % st['tries'])
+        save_state(state_path, st)
+    args = mark_safe(safe_args(argv)) if st['safe'] else argv
+    # the helper first: Chromium showing "can't be reached" would stay that way
+    t0 = clock()
+    while ask() is None and clock() - t0 < WAIT_HELPER:
+        sleep(0.25)
+    if clock() - t0 >= WAIT_HELPER:
+        say('DiceOS\'s helper isn\'t answering after %d s: starting the desktop anyway' % WAIT_HELPER)
+    if profile:
+        clear_locks(profile)
+    proc = popen(args)
+    # systemd stopping the desktop: stop Chromium with it
+    def bye(*_):
+        stop(proc)
+        sys.exit(0)
+    if signals:
+        signal.signal(signal.SIGTERM, bye)
+        signal.signal(signal.SIGHUP, bye)
+    why, was_up = watch(proc, ask, clock, sleep)
+    if was_up:
+        st['tries'] = 0
+    if why == 'exited':
+        code = proc.returncode
+        if not was_up:
+            st['tries'] += 1
+            say('Chromium stopped (%s) before the desktop came up (try %d)' % (code, st['tries']))
+        else:
+            say('Chromium stopped (%s)' % code)
+        save_state(state_path, st)
+        return 1 if code else 0
+    stop(proc)
+    st['tries'] += 1
+    save_state(state_path, st)
+    say(('the desktop didn\'t come up in %d s' % FIRST if why == 'never-up' else 'the desktop stopped answering for %d s' % QUIET)
+        + ': starting it again (try %d)' % st['tries'])
+    return 1   # cage stops, and systemd starts the screen again (Restart=always)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

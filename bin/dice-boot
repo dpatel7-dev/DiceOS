@@ -11,7 +11,7 @@ dice-boot: runs at every start-up, as root, before the desktop.
    online), your home screens arranged (DiceWeb takes those), and your own
    files and folders, in a dice-files.zip next to dice.json, copied into
    your home folder. Drop a new dice.json on the card to change things again,
-   or use one in Settings, This computer (diced calls apply() with it, or
+   or use one in Settings, This computer (Prism calls apply() with it, or
    `dice-boot --apply file.json` does the same from Terminal).
    Only USB sticks and other removable drives are looked at, never the
    computer's own disks, and they're opened read-only until a dice.json turns up.
@@ -416,7 +416,7 @@ def apply(cfg, quiet=False, src=None):
         settings['welcome'] = {'name': cfg.get('name') or '', 'done': done, 'problems': problems, 'at': int(time.time())}
     save_settings(settings)
     if apps:
-        # diced installs them (it keeps running; this start-up service stops when it's done, and anything
+        # Prism installs them (it keeps running; this start-up service stops when it's done, and anything
         # started from here used to stop with it, so the apps never came)
         try:
             want_apps(apps)
@@ -434,7 +434,7 @@ WANTED = '/var/lib/dice/apps-wanted.json'
 
 
 def want_apps(ids, path=WANTED):
-    """Add apps to the list diced installs from Flathub (it picks the list up within a minute)."""
+    """Add apps to the list Prism installs from Flathub (it picks the list up within a minute)."""
     try:
         with open(path) as f:
             have = [a for a in json.load(f) if isinstance(a, str)]

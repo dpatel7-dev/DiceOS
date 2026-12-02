@@ -7,7 +7,7 @@
 //   (or the top or bottom of the screen) scrolls that way.
 // - On DiceTV the right button goes back, like the Back key. So do a mouse's
 //   own back and forward buttons, which would otherwise leave the page.
-// - The power button sleeps DiceOS (or asks first, or does nothing). diced
+// - The power button sleeps DiceOS (or asks first, or does nothing). Prism
 //   catches it on DiceOS, so it no longer turns the whole computer off.
 // - The zoom keys never blow the screen up on DiceOS; on DiceTV they fit the
 //   picture to the TV instead, for TVs that cut off the edges.
@@ -166,7 +166,7 @@
   // ---- the power button --------------------------------------------------------------------------------
   let powerAt = 0;
   A.power = function () {
-    // a press can arrive twice (diced and the browser both see it)
+    // a press can arrive twice (Prism and the browser both see it)
     if (Date.now() - powerAt < 900) return true;
     powerAt = Date.now();
     const p = A.get().power;

@@ -1,12 +1,12 @@
 #!/bin/sh
 # dice-brain: Deuce's brain, a language model that runs on this computer (Ollama).
 #
-#   dice-brain setup FILE   put Ollama (FILE, the .tar.zst from ollama.com that diced downloaded) in
+#   dice-brain setup FILE   put Ollama (FILE, the .tar.zst from ollama.com that Prism downloaded) in
 #                           place and start it, listening only to this computer
 #   dice-brain remove       take it away again, models and all
 #   dice-brain status       is it running, and which models does it have
 #
-# diced runs "setup" from Settings, Deuce. It needs root.
+# Prism runs "setup" from Settings, Deuce. It needs root.
 set -eu
 say() { echo "dice-brain: $*"; }
 fail() { echo "dice-brain: $*" >&2; exit 1; }

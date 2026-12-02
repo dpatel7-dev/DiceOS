@@ -16,7 +16,7 @@
   const colorOf = (s) => { let x = 0; for (const ch of String(s)) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return PAL[x % PAL.length]; };
   const letters = (name) => { const w = String(name).replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase(); };
 
-  // ---- your apps: real ones (from diced) and web ones ------------------------------------------------
+  // ---- your apps: real ones (from Prism) and web ones ------------------------------------------------
   const M = D.myApps = {};
   const st = () => D.state.myapps || (D.state.myapps = { web: [], real: [] });
   M.status = null;

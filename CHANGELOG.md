@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.3
+
+- **No more black screen with just the pointer.** Starting up, the screen could stay black with only the pointer on it: the desktop's screen was open, but the desktop never drew (most likely Chromium drawing with the graphics chip, new in 2.9.0, failing as it started), and nothing noticed, so it stayed that way until someone restarted it. Now `dice-keepup` watches: the desktop says it's up, and has drawn, every 20 seconds, and if it hasn't 2½ minutes after starting (or goes quiet later) it's started again by itself. After two tries since the computer started, it starts without the graphics chip until the next restart, and the desktop says so. Chromium's leftover "already open" lock is cleared first, too.
+- **The helper can't get stuck.** It answers the desktop straight away (the slower setting up happens after), and systemd's watchdog starts it again if it ever stops answering. systemd never gives up starting it again, either.
+- **diced is called Prism now.** Prism, DiceOS's helper (`daemon/prism.py`), does the real things: Wi-Fi, sound, files, power, updates and apps. Computers updating from before start it by the old name until Prism puts its new service file in place, by itself.
+- Updates put new service files in place too (they only used to swap `/opt/dice`).
+- DiceWeb 2.9.3.
+
 ## 2.9.2
 
 - DiceWeb 2.9.2: This Dice, in Settings, About, has everything DiceOS is made of inside it instead of gears, and opened further it all rises up into a tower.

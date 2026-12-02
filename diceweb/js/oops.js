@@ -55,7 +55,7 @@
     remset: { icon: 'bell', undo(e) { D.deuce.reminders.remove(e.rid); } },
     mode: { icon: 'spark', undo(e) { if (e.on) D.modes.end(); else if (e.prev) D.modes.start(e.prev); } },
     note: { icon: 'box', undo(e) { if (D.fridge) D.fridge.restore(e.note); } },
-    // DiceOS's real files (through diced)
+    // DiceOS's real files (through Prism)
     systrash: { icon: 'trash', undo(e) { return D.sys.post('/api/files', { op: 'restore', name: e.name }).then(sysDone); } },
     sysrename: { icon: 'library', undo(e) { return D.sys.post('/api/files', { op: 'rename', path: e.path, to: e.from }).then(sysDone); } },
   };

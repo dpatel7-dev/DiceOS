@@ -1,5 +1,5 @@
 // The real shell, when DiceWeb runs as DiceOS (on a Pi or a PC): one pane of Terminal (js/apps/terminal.js
-// puts them in tabs and side by side). A real shell, in a real terminal screen (js/vt.js), over diced's
+// puts them in tabs and side by side). A real shell, in a real terminal screen (js/vt.js), over Prism's
 // websocket. In a browser, or the emulator, Terminal's panes are the pretend shell instead.
 (function () {
   'use strict';

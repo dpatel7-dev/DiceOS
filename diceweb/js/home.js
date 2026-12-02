@@ -2,7 +2,7 @@
 // day's tasks from Axiom, and buttons for Home Assistant (lights, switches,
 // fans, scenes) that work with a tap. Made for a 7 inch screen by the door.
 //
-// On DiceOS, the Home Assistant buttons go through DiceOS's helper (diced),
+// On DiceOS, the Home Assistant buttons go through DiceOS's helper (Prism),
 // which keeps the token on the computer and talks to Home Assistant itself.
 // In a browser tab there's no helper, so Dice Home offers the dashboard instead.
 // Everything shifts a few pixels each minute so the screen doesn't burn in.

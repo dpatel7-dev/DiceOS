@@ -30,12 +30,21 @@ if [ "$WHERE" = github ]; then
 else
   curl -fsSL --max-time 300 "$SITE/dice/dice.tar.gz" | tar -xz -C "$TMP"
 fi
-[ -f "$TMP/dice/daemon/diced.py" ] || { echo "The download wasn't right; nothing changed."; rm -rf "$TMP"; exit 1; }
+# (Prism, DiceOS's helper, was called diced before 2.9.3: either name means a real DiceOS)
+{ [ -f "$TMP/dice/daemon/prism.py" ] || [ -f "$TMP/dice/daemon/diced.py" ]; } || { echo "The download wasn't right; nothing changed."; rm -rf "$TMP"; exit 1; }
 rm -rf /opt/dice.old
 mv /opt/dice /opt/dice.old
 mv "$TMP/dice" /opt/dice
 chmod +x /opt/dice/bin/*
 rm -rf "$TMP"
+# its services, when this version changes them (each picks the change up the next time it starts)
+UNITS=0
+for f in /opt/dice/system/*.service /opt/dice/system/*.timer; do
+  d="/etc/systemd/system/$(basename "$f")"
+  [ -f "$f" ] && [ -f "$d" ] || continue
+  cmp -s "$f" "$d" || { cp "$f" "$d"; UNITS=1; }
+done
+if [ "$UNITS" = 1 ]; then systemctl daemon-reload || true; fi
 # helpers newer DiceOS uses, for computers installed before them (quietly, best effort)
 MISSING=""
 for p in flatpak xwayland wlopm mpv speech-dispatcher espeak-ng python3-venv cec-utils alsa-utils libwidevinecdm0 ddcutil zstd ethtool; do

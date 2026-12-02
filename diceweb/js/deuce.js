@@ -171,7 +171,7 @@
     D.nav.focus(inEl, { keepTyping: true });
     try { inEl.focus(); } catch (e) { /* not on screen */ }
   }
-  // what DiceOS heard (diced's dice-listen, with Vosk)
+  // what DiceOS heard (Prism's dice-listen, with Vosk)
   D.on('voice', (v) => {
     if (how !== 'os') return;
     if (v.partial) { heard(v.partial); return; }
@@ -786,7 +786,7 @@
     clear() { D.state.notebook = { facts: [], teams: [] }; D.save(); D.emit('notebook'); },
   };
 
-  // ---- answers from the web (scout-style): on DiceOS, diced looks it up; in a browser, Wikipedia ----
+  // ---- answers from the web (scout-style): on DiceOS, Prism looks it up; in a browser, Wikipedia ----
   const AI_HERE = 'dice-ai';
   DU.aiHere = () => { try { const c = JSON.parse(localStorage.getItem(AI_HERE) || 'null'); return c && c.provider ? c : null; } catch (e) { return null; } };
   DU.setAiHere = (c) => { try { if (c) localStorage.setItem(AI_HERE, JSON.stringify(c)); else localStorage.removeItem(AI_HERE); } catch (e) { /* storage is off */ } };

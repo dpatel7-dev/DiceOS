@@ -4,7 +4,7 @@
 // the pairing code (the dicelink app) leaves a sealed hello there: a WebRTC offer. Dice shares its own
 // screen (the whole DiceOS desktop is this page) and sound, answers, and from then on the picture goes
 // straight to the laptop, encrypted, and the laptop's keys and mouse come back over the same line: on
-// DiceOS they're typed in for real (diced's virtual keyboard and mouse); in a browser, into this page.
+// DiceOS they're typed in for real (Prism's virtual keyboard and mouse); in a browser, into this page.
 //
 // The pairing code is 16 random bytes made here. The mailbox address and the key that seals every message
 // come from it (the same way as in dicelink: see its src/seal.js), so the website only sees scrambled bytes.
@@ -94,7 +94,7 @@
     c.on = !!on;
     if (on && !c.code) LK.newCode();
     D.save();
-    if (on) start(); else { stop(); if (S.session) end('DiceLink was turned off.'); LK.syncDiced(); }
+    if (on) start(); else { stop(); if (S.session) end('DiceLink was turned off.'); LK.syncPrism(); }
     tell();
   };
 
@@ -123,7 +123,7 @@
         else if (x.t === 'card?' && /^helper:/.test(m.from)) card(m.from);
       }
     } catch (e) { S.error = e.message || 'The website isn\'t answering.'; }
-    diced().catch(() => {});
+    tellPrism().catch(() => {});
     tell();
     timer = setTimeout(tick, S.session && S.session.state !== 'connected' ? 1200 : S.error ? 15000 : 4000);
   }
@@ -140,10 +140,10 @@
     D.emit('link-rang');
   }
   LK.rang = rang;
-  // On DiceOS, diced keeps the doorbell too: Chromium can slow this page right down while the screen is
-  // off, but diced always hears it, wakes the screen, and wakes the PCs this device helps.
+  // On DiceOS, Prism keeps the doorbell too: Chromium can slow this page right down while the screen is
+  // off, but Prism always hears it, wakes the screen, and wakes the PCs this device helps.
   let told = '';
-  async function diced() {
+  async function tellPrism() {
     if (!real()) return;
     const c = conf();
     const helps = [];
@@ -152,9 +152,9 @@
     const key = JSON.stringify(want);
     if (key === told) return;
     const r = await D.sys.post('/api/link', want).catch(() => null);
-    if (r && r.ok) { told = key; LK.diced = true; } else LK.diced = false;
+    if (r && r.ok) { told = key; LK.prism = true; } else LK.prism = false;
   }
-  LK.syncDiced = () => { told = ''; return diced(); };
+  LK.syncPrism = () => { told = ''; return tellPrism(); };
   async function reply(to, obj) { if (S.me) await call('/dice/link/' + S.me.id + '/send', { to, from: 'host', box: await seal(S.me.key, obj) }).catch(() => {}); }
   // a Dice device at home asking how to wake this PC (it has the code too)
   async function card(to) {
@@ -334,17 +334,17 @@
     if (!got) throw new Error('The PC didn\'t answer. Turn DiceLink on there (and leave it on), then try again.');
     if (!got.mac) throw new Error(got.name + ' didn\'t say its network card (Wake-on-LAN needs DiceOS on a PC, plugged in with a cable).');
     c.helps = c.helps.filter((x) => x.mac !== got.mac).concat([{ name: name || got.name, code: LK.format(LK.parse(code)), mac: got.mac, wired: got.wired, wol: got.wol, at: Date.now() }]);
-    D.save(); LK.syncDiced(); helping(); tell();
+    D.save(); LK.syncPrism(); helping(); tell();
     return got;
   };
-  LK.unhelp = (mac) => { const c = conf(); c.helps = c.helps.filter((x) => x.mac !== mac); D.save(); LK.syncDiced(); tell(); };
+  LK.unhelp = (mac) => { const c = conf(); c.helps = c.helps.filter((x) => x.mac !== mac); D.save(); LK.syncPrism(); tell(); };
   const helperId = () => { const c = conf(); if (!c.hid) { c.hid = b64u(crypto.getRandomValues(new Uint8Array(6))); D.save(); } return c.hid; };
   let helpT = 0;
   async function helping() {
     clearTimeout(helpT);
     const c = conf();
     if (!c.helps.length || !real()) return;
-    if (LK.diced) { helpT = setTimeout(helping, 60000); return; } // diced is listening for these
+    if (LK.prism) { helpT = setTimeout(helping, 60000); return; } // Prism is listening for these
     for (const h of c.helps) {
       try {
         const k = await keysOf(h.code);
@@ -361,7 +361,7 @@
   LK.wakeNow = async (mac) => (real() ? D.sys.post('/api/link', { action: 'wake', mac }) : { ok: false, error: 'Waking another PC works on DiceOS.' });
   LK.hub = hub;
 
-  // diced heard a doorbell (this PC's, while the page was slowed down) or woke a PC this device helps
+  // Prism heard a doorbell (this PC's, while the page was slowed down) or woke a PC this device helps
   D.on('link-ev', (ev) => {
     if (ev.t === 'rang') { S.wakeSeen = true; rang(ev.at); }
     if (ev.t === 'woke') { const h = conf().helps.find((x) => x.mac === ev.mac); if (h) { h.lastRing = ev.at; h.woke = Date.now(); D.save(); } D.toast({ icon: 'link', c: '#8fb6ff', title: 'DiceLink: waking ' + (ev.name || 'a PC'), text: 'Someone far away rang its doorbell.' }); tell(); }
@@ -375,5 +375,5 @@
     clearTimeout(timer); timer = setTimeout(tick, 300);
   };
   // on at start, if it was on before
-  setTimeout(() => { const c = conf(); if (c.on && c.code) start(); diced().then(helping, helping); }, 2500);
+  setTimeout(() => { const c = conf(); if (c.on && c.code) start(); tellPrism().then(helping, helping); }, 2500);
 })();

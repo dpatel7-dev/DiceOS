@@ -100,7 +100,7 @@ vec2 shell(vec3 p){
   return res;
 }
 // ---- inside: everything DiceOS is made of, as the things themselves ----
-// At the bottom, the computer (a little circuit board). Up the middle, diced, DiceOS's helper: a column
+// At the bottom, the computer (a little circuit board). Up the middle, Prism, DiceOS's helper: a column
 // with a cable out to each of the rest, which wind round it on the way up: Linux (an engine block with
 // fins), the screen, DiceWeb (windows), Shield, Deuce (an orb in two rings), DiceLink (a laptop, and its
 // signal) and Dice Cloud on top. Opened up further, they spread out round the column.
@@ -115,7 +115,7 @@ vec3 itemPos(float k){
   float th = radians(-25. + k * 51.43 - 12. * uExpand), r = mix(.5, .72, uExpand);
   return vec3(cos(th) * r, mix(-.5 + k * .18, 1. + k * .36, uExpand), sin(th) * r);
 }
-// which layer of DiceOS each thing round the column is (the computer is 0, diced 2)
+// which layer of DiceOS each thing round the column is (the computer is 0, Prism 2)
 float itemLayer(float k){ return k < .5 ? 1. : k + 2.; }
 float shield2(vec2 q){
   float ves = max(length(q - vec2(-.1, .02)) - .21, length(q - vec2(.1, .02)) - .21);
@@ -205,7 +205,7 @@ vec2 machine(vec3 p){
   float bound = max(rr - mix(.86, 1.2, uExpand), max(p.y - top - .3, bot - .08 - p.y));
   if (bound > .04) return vec2(bound, 0.);
   vec2 res = baseBoard(p - vec3(0., bot, 0.));
-  // diced: the column up the middle, with a collar and a light at each floor
+  // Prism: the column up the middle, with a collar and a light at each floor
   float col = sdCyl(p - vec3(0., (top + bot) * .5, 0.), .045, (top - bot) * .5);
   if (col < res.x) res = vec2(col, 64.);
   float s = itemScale();
@@ -336,10 +336,10 @@ void main(){
       col = vec3(.075, .077, .085) * (.45 + .55 * dif) * (1. - .35 * min(rib, 1.)) + F * E * .25 + sp * .25;
     }
   } else if (id < 4.5 || (id > 63.5 && id < 64.5) || (id > 54.5 && id < 55.5)) {
-    col = E * vec3(.92, .93, .95) * .85 + sp;                       // chrome: the hinges' pins, diced's column, Deuce's rings
+    col = E * vec3(.92, .93, .95) * .85 + sp;                       // chrome: the hinges' pins, Prism's column, Deuce's rings
     if (id > 63.5 && id < 64.5) col *= 1. + .5 * lit(2.);
   } else if (id > 69.5) {
-    // a cable, with light running along it, out from diced to the thing it serves
+    // a cable, with light running along it, out from Prism to the thing it serves
     float k = id - 70.;
     vec3 c = itemPos(k), dir = normalize(vec3(c.x, 0., c.z));
     float t = dot(p - vec3(0., c.y, 0.), dir) / max(.01, length(c.xz));
@@ -347,7 +347,7 @@ void main(){
     col = vec3(.03) * (.4 + .6 * dif) + F * E * .3 + sp * .3;
     col += lc * smoothstep(.75, 1., fract(t * 2.5 - uT * 1.2)) * (1.2 + 1.5 * lit(itemLayer(k)));
   } else if (id > 64.5 && id < 65.5) {
-    vec3 y = layerC(2.);                                               // diced's collars, in its colour
+    vec3 y = layerC(2.);                                               // Prism's collars, in its colour
     col = y * (.3 + .6 * dif) + y * E * .3 + sp * .7 + y * .4 * lit(2.);
   } else if (id > 59.5 && id < 63.5) {
     // the computer at the bottom: a little circuit board
@@ -465,7 +465,7 @@ void main(){
       die.dragging = true;
     };
     die.release = () => { die.dragging = false; };
-    // where the part of DiceOS for layer i is (0: the computer, 2: diced, the rest round diced's column),
+    // where the part of DiceOS for layer i is (0: the computer, 2: Prism, the rest round Prism's column),
     // in the die's units; side: a direction (in the die's space) to take the point on its edge towards
     die.part = function (i, side) {
       const e = Math.max(0, Math.min(1, die.expand)), lerp = (a, b) => a + (b - a) * e;
