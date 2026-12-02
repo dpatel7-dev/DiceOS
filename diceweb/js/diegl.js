@@ -1,13 +1,15 @@
 // The Dice die in real 3D, with the graphics chip: a glossy black die with rounded edges and white dots,
-// that you can turn with the pointer, and that comes apart. Its six sides lift off, and inside is the
-// core, lit in the colours of everything DiceOS is made of.
+// that you can turn with the pointer, and that opens. The lid lifts and two sides swing out on hinges,
+// and inside is a machine: nine geared plates turning on a shaft, one for each layer of DiceOS.
 //
 // The same die as die3d.js draws as pixel art (the same sides: 1 on the left, 2 on top, 3 on the right
 // when it rests), drawn here smooth and live. Used by the DiceOS page on the website, and by
 // "This Dice" in Settings on DiceOS.
 //
 //   const die = DiceGL.create(canvas, { transparent: true });
-//   die.set({ explode: 0.4, zoom: 1.2 }); // 0 closed, 1 wide open; bigger or smaller
+//   die.set({ open: 1, expand: 0.5 });  // open: 0 closed, 1 open; expand: the plates spread apart
+//   die.set({ active: 3, zoom: 1.2 });    // light up one plate (-1: none); bigger or smaller
+//   die.plate(i)                          // where plate i is: { y, r } (in the die's units)
 //   die.drag(dx, dy); die.release();    // turning it by hand (it keeps spinning, slowing down)
 //   die.frame(now);                     // draw (call from requestAnimationFrame)
 // DiceGL.create returns null when there's no WebGL (the caller shows something else).
@@ -53,126 +55,242 @@
   })();
 
   const VERT = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
-  // Ray marching: each pixel follows its ray until it meets the die (a box with rounded edges), its six
-  // sides (when it's apart) or the core, then lights what it met.
+  // Ray marching: each pixel follows its ray until it meets something, then lights what it met.
+  // Closed, it's one box with rounded edges. Opening, it's a cabinet: the lid lifts on a hinge along its
+  // back edge, and the two front sides swing out on hinges at their back edges, so the die opens into a
+  // sector you can see into. Inside is the machine: nine geared plates on a shaft, one for each layer of
+  // DiceOS (the computer at the bottom, Dice Cloud on top), turning, between brass pillars and bridges.
   const FRAG = `precision highp float;
-uniform vec2 uRes; uniform mat3 uM; uniform float uE; uniform float uT; uniform float uDist; uniform vec2 uShift; uniform float uCore; uniform float uFov;
-const float R = 0.3;
+uniform vec2 uRes; uniform mat3 uM; uniform float uOpen; uniform float uExpand; uniform float uT; uniform float uDist; uniform float uFov;
+uniform float uActive; uniform float uPaper; uniform vec2 uShift;
+const float CUT = .86;
 float sdRB(vec3 p, vec3 b, float r){ vec3 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r; }
-float gap(){ return uE * 1.35; }
-float coreSize(){ return mix(1., .46, smoothstep(0., .3, uE)); }
-// one side of the die, lifted off: n is its direction
-float slab(vec3 p, vec3 n){
-  vec3 c = n * (1. - .09 + gap());
-  vec3 q = p - c;
-  vec3 b = mix(vec3(.72), vec3(.09), abs(n));
-  return sdRB(q, b, .07);
+float sdCyl(vec3 p, float r, float h){ vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(r, h); return min(max(d.x, d.y), 0.) + length(max(d, 0.)); }
+float box2(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.)) + min(max(d.x, d.y), 0.); }
+vec2 r2(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
+// how far open: the lid first, then the two front sides
+float lidA(){ return 1.95 * smoothstep(0., .55, uOpen); }
+float doorA(){ return 1.6 * smoothstep(.15, 1., uOpen); }
+// where a point on each moving piece was before it moved
+vec3 inLid(vec3 p){ vec2 q = r2(p.yz - vec2(.9), -lidA()) + vec2(.9); return vec3(p.x, q.x, q.y); }
+vec3 inDoorX(vec3 p){ vec2 q = r2(p.zx - vec2(.9), doorA()) + vec2(.9); return vec3(q.y, p.y, q.x); }
+vec3 inDoorZ(vec3 p){ vec2 q = r2(p.zx + vec2(.9), -doorA()) - vec2(.9); return vec3(q.y, p.y, q.x); }
+float hollow(vec3 p){ return max(sdRB(p, vec3(1.), .3), -sdRB(p, vec3(.87), .2)); }
+// the part of the walls whose outside faces n (split along the die's diagonals)
+float wedge(vec3 p, vec2 n){ vec2 t = vec2(-n.y, n.x); float a = dot(p.xz, n), b = dot(p.xz, t); return max(b - a, -b - a) * .7071; }
+vec2 shell(vec3 p){
+  float g = .005;
+  float band = max(p.y - CUT, -CUT - p.y);
+  float back = min(wedge(p, vec2(0., 1.)), wedge(p, vec2(-1., 0.)));
+  vec2 res = vec2(max(hollow(p), min(p.y + CUT + g, max(band, back) + g)), 1.);
+  vec3 q = inDoorX(p);
+  float d = max(hollow(q), max(max(q.y - CUT, -CUT - q.y), wedge(q, vec2(1., 0.))) + g);
+  if (d < res.x) res = vec2(d, 2.);
+  q = inDoorZ(p);
+  d = max(hollow(q), max(max(q.y - CUT, -CUT - q.y), wedge(q, vec2(0., -1.))) + g);
+  if (d < res.x) res = vec2(d, 3.);
+  q = inLid(p);
+  d = max(hollow(q), CUT - q.y + g);
+  if (d < res.x) res = vec2(d, 7.);
+  // the hinges' pins
+  float pin = max(min(length(p.xz - vec2(.9)), length(p.xz + vec2(.9))) - .034, abs(p.y) - .72);
+  pin = min(pin, max(length(p.yz - vec2(.9)) - .03, abs(p.x) - .62));
+  if (pin < res.x) res = vec2(pin, 4.);
+  return res;
+}
+// a gear: radius R, N teeth, half as thick as h, turned by a (q from its middle)
+float gear(vec3 q, float R, float N, float h, float a){
+  q.zx = r2(q.zx, a);
+  float rr = length(q.xz), an = atan(q.z, q.x), sec = 6.2831853 / N;
+  float a2 = mod(an + .5 * sec, sec) - .5 * sec;
+  float tooth = max(box2(vec2(rr * cos(a2) - R - .008, rr * sin(a2)), vec2(.011, .25 * sec * R)), abs(q.y) - h * .8);
+  return min(max(sdCyl(q, R, h), .03 - rr), tooth);
+}
+// the machine: nine plates, geared round the edge, with windows cut in them
+float spacing(){ return mix(.152, .33, uExpand); }
+float plateR(float i){ return .64 + .07 * sin(i * 2.3 + .4); }
+float plateTurn(float i){ return uT * (mod(i, 2.) < .5 ? 1. : -1.) * (.22 + .05 * i); }
+vec2 plate(vec3 p, float i){
+  vec3 q = p - vec3(0., (i - 4.) * spacing(), 0.);
+  float R = plateR(i);
+  q.zx = r2(q.zx, plateTurn(i));
+  float rr = length(q.xz), an = atan(q.z, q.x);
+  float d = sdCyl(q, R, .02);
+  float N = floor(R * 70.), sec = 6.2831853 / N;
+  float a2 = mod(an + .5 * sec, sec) - .5 * sec;
+  d = min(d, max(box2(vec2(rr * cos(a2) - R - .012, rr * sin(a2)), vec2(.016, .27 * sec * R)), abs(q.y) - .016));
+  float hs = 6.2831853 / 5.;
+  float ha = mod(an + .5 * hs, hs) - .5 * hs;
+  d = max(d, -(box2(vec2(rr * cos(ha) - R * .56, rr * sin(ha)), vec2(R * .17, R * .15)) - .03));
+  d = min(d, sdCyl(q, .075, .04));
+  // little chips between the windows
+  float ca = mod(an + hs, hs) - .5 * hs;
+  float chip = sdRB(vec3(rr * cos(ca) - R * .64, q.y - .032, rr * sin(ca)), vec3(.05, .013, .04), .006);
+  d = min(d, chip);
+  // and on top, a brass gear train: a sun gear round the shaft, and three planets round it
+  vec3 g = q - vec3(0., .034, 0.);
+  float gears = gear(g, .125, 14., .011, plateTurn(i) * .6);
+  float s3 = 6.2831853 / 3.;
+  float pa = mod(an + .5 * s3, s3) - .5 * s3;
+  gears = min(gears, gear(vec3(rr * cos(pa) - .245, g.y, rr * sin(pa)), .082, 10., .011, -plateTurn(i) * 2.4 - uT * 1.1));
+  return gears < d ? vec2(gears, 5.) : vec2(d, 10. + i);
+}
+vec2 machine(vec3 p){
+  float sp = spacing(), top = 4. * sp + .07, rr = length(p.xz);
+  float bound = max(rr - .84, abs(p.y) - top - .05);
+  if (bound > .04) return vec2(bound, 0.);
+  float k = clamp(floor(p.y / sp + 4.), 0., 7.);
+  vec2 a = plate(p, k), b = plate(p, k + 1.);
+  vec2 res = a.x < b.x ? a : b;
+  if (sp - .05 < res.x) res = vec2(sp - .05, 0.);
+  float shaft = sdCyl(p, .045, top + .03);
+  if (shaft < res.x) res = vec2(shaft, 4.);
+  float s3 = 6.2831853 / 3.;
+  float a3 = mod(atan(p.z, p.x) + .5 * s3 + .45, s3) - .5 * s3;
+  float pillar = max(length(vec2(rr * cos(a3) - .79, rr * sin(a3))) - .022, abs(p.y) - top - .02);
+  float bridge = max(box2(vec2(rr * cos(a3) - .42, rr * sin(a3)), vec2(.37, .024)), abs(abs(p.y) - top) - .017);
+  float brass = min(pillar, bridge);
+  if (brass < res.x) res = vec2(brass, 5.);
+  return res;
 }
 vec2 map(vec3 p){
-  float s = coreSize();
-  float d = sdRB(p, vec3(s), R * s);
-  float id = 1.;
-  if (uE > .001) {
-    float best = 1e5;
-    for (int i = 0; i < 6; i++) {
-      vec3 n = i == 0 ? vec3(1,0,0) : i == 1 ? vec3(-1,0,0) : i == 2 ? vec3(0,1,0) : i == 3 ? vec3(0,-1,0) : i == 4 ? vec3(0,0,1) : vec3(0,0,-1);
-      best = min(best, slab(p, n));
-    }
-    if (best < d) { d = best; id = 2.; }
-  }
-  return vec2(d, id);
+  if (uOpen < .001) return vec2(sdRB(p, vec3(1.), .3), 1.);
+  vec2 res = shell(p), m = machine(p);
+  return m.x < res.x ? m : res;
 }
 vec3 normalAt(vec3 p){
-  vec2 e = vec2(.0015, 0.);
-  return normalize(vec3(map(p + e.xyy).x - map(p - e.xyy).x, map(p + e.yxy).x - map(p - e.yxy).x, map(p + e.yyx).x - map(p - e.yyx).x));
+  const vec2 k = vec2(1., -1.);
+  float e = .0012;
+  return normalize(k.xyy * map(p + k.xyy * e).x + k.yyx * map(p + k.yyx * e).x + k.yxy * map(p + k.yxy * e).x + k.xxx * map(p + k.xxx * e).x);
 }
 // the dots: which side (opposite sides add up to 7), and where on it
 float pipAt(vec2 uv, int n){
   float r = .2, m = 1e5;
-  vec2 a = vec2(-.5, -.5) * 1.08, b = vec2(.5, .5) * 1.08, c = vec2(-.5, .5) * 1.08, d = vec2(.5, -.5) * 1.08, o = vec2(0.), l = vec2(-.5, 0.) * 1.08, rr = vec2(.5, 0.) * 1.08;
-  if (n == 1 || n == 3 || n == 5) m = min(m, length(uv - o));
-  if (n >= 2) { m = min(m, length(uv - a)); m = min(m, length(uv - b)); }
-  if (n >= 4) { m = min(m, length(uv - c)); m = min(m, length(uv - d)); }
+  vec2 a = vec2(-.54, -.54), b = vec2(.54, .54), c = vec2(-.54, .54), d = vec2(.54, -.54), o = vec2(0.), l = vec2(-.54, 0.), rr = vec2(.54, 0.);
+  if (n == 1 || n == 5) m = min(m, length(uv - o));
+  if (n == 2 || n == 4 || n == 5 || n == 6) { m = min(m, length(uv - a)); m = min(m, length(uv - b)); }
+  if (n == 4 || n == 5 || n == 6) { m = min(m, length(uv - c)); m = min(m, length(uv - d)); }
   if (n == 6) { m = min(m, length(uv - l)); m = min(m, length(uv - rr)); }
-  if (n == 3) { m = min(min(length(uv - c), length(uv - d)), length(uv - o)); }
-  return 1. - smoothstep(r - .012, r + .006, m);
+  if (n == 3) m = min(min(length(uv - c), length(uv - d)), length(uv - o));
+  return 1. - smoothstep(r - .01, r + .004, m);
 }
-float pips(vec3 p, vec3 nl, float id){
-  vec3 a = abs(p);
-  int face; vec2 uv; float along;
-  if (a.x >= a.y && a.x >= a.z) { face = p.x > 0. ? 1 : 6; uv = p.yz; along = nl.x * sign(p.x); }
-  else if (a.y >= a.z) { face = p.y > 0. ? 2 : 5; uv = p.xz; along = nl.y * sign(p.y); }
-  else { face = p.z > 0. ? 4 : 3; uv = p.xy; along = nl.z * sign(p.z); }
-  if (id < 1.5 && coreSize() < .99) return 0.;
-  if (along < .9 || max(abs(uv.x), abs(uv.y)) > .78) return 0.;
+float pips(vec3 q){
+  vec3 a = abs(q);
+  int face; vec2 uv; float out_;
+  if (a.x >= a.y && a.x >= a.z) { face = q.x > 0. ? 1 : 6; uv = q.yz; out_ = a.x; }
+  else if (a.y >= a.z) { face = q.y > 0. ? 2 : 5; uv = q.xz; out_ = a.y; }
+  else { face = q.z > 0. ? 4 : 3; uv = q.xy; out_ = a.z; }
+  if (out_ < .985 || max(abs(uv.x), abs(uv.y)) > .78) return 0.;
   return pipAt(uv, face);
 }
-// the colours of DiceOS, in bands up the core: your computer at the bottom, Dice Cloud on top
-vec3 band(float y){
-  float k = clamp(y * .5 + .5, 0., .999) * 9.;
-  int i = int(k);
+// the colour of each layer, from the computer up
+vec3 layerC(float i){
   vec3 c = vec3(.94, .42, .12);
-  if (i == 1) c = vec3(.9, .33, .29); if (i == 2) c = vec3(.96, .77, .19); if (i == 3) c = vec3(.56, .82, .42); if (i == 4) c = vec3(.17, .77, .70);
-  if (i == 5) c = vec3(.23, .61, .91); if (i == 6) c = vec3(.29, .48, .93); if (i == 7) c = vec3(.83, .61, .96); if (i == 8) c = vec3(1., .44, .48);
-  float edge = smoothstep(.0, .12, fract(k)) * smoothstep(1., .88, fract(k));
-  return c * (.35 + .65 * edge);
+  if (i > .5) c = vec3(.9, .33, .29); if (i > 1.5) c = vec3(.96, .74, .14); if (i > 2.5) c = vec3(.45, .76, .3); if (i > 3.5) c = vec3(.1, .7, .64);
+  if (i > 4.5) c = vec3(.18, .55, .88); if (i > 5.5) c = vec3(.27, .42, .9); if (i > 6.5) c = vec3(.68, .45, .9); if (i > 7.5) c = vec3(.96, .38, .45);
+  return c;
+}
+// a bright studio round it: paper all round, a big soft light above, a strip on the right
+vec3 env(vec3 r){
+  vec3 lo = mix(vec3(.03, .03, .04), vec3(.42, .41, .39), uPaper), hi = mix(vec3(.16, .17, .2), vec3(.98, .975, .96), uPaper);
+  vec3 c = mix(lo, hi, smoothstep(-.6, .7, r.y));
+  float box = smoothstep(.45, .85, r.y) * smoothstep(1.05, .3, abs(r.x + .2));
+  float side = smoothstep(.55, .95, r.x) * smoothstep(-.35, .45, r.y);
+  return c + vec3(1.) * (box * .9 + side * .5);
+}
+float shadow(vec3 ro, vec3 rd){
+  float res = 1., t = .02;
+  for (int i = 0; i < 22; i++) {
+    float h = map(ro + rd * t).x;
+    res = min(res, 9. * h / t);
+    t += clamp(h, .01, .12);
+    if (res < .02 || t > 2.5) break;
+  }
+  return clamp(res, 0., 1.);
 }
 void main(){
   vec2 frag = gl_FragCoord.xy - uShift;
   vec2 uv = (frag - .5 * uRes) / uRes.y * 2.;
   vec3 ro = vec3(0., 0., uDist);
   vec3 rd = normalize(vec3(uv * uFov, -1.));
-  // only rays that come near the die
-  float bound = 1.8 + gap() * 1.05;
+  float bound = 1.8 + uOpen * 1.35 + uExpand * .4;
   float bb = dot(ro, rd), cc = dot(ro, ro) - bound * bound, h = bb * bb - cc;
   if (h < 0.) { gl_FragColor = vec4(0.); return; }
   float t = max(0., -bb - sqrt(h)), tEnd = -bb + sqrt(h);
   vec3 p; vec2 hit = vec2(1e5, 0.); bool found = false;
-  float pix = uFov * 2. / uRes.y, edge = 1e5;  // (how close each ray came, in pixels: smooth edges)
-  for (int i = 0; i < 90; i++) {
+  float pix = uFov * 2. / uRes.y, edge = 1e5;
+  for (int i = 0; i < 120; i++) {
     p = uM * (ro + rd * t);
     hit = map(p);
     edge = min(edge, hit.x / (t * pix));
-    if (hit.x < .0008 * t) { found = true; break; }
-    t += hit.x * .9;
+    if (hit.x < .0005 * t) { found = true; break; }
+    t += hit.x * .92;
     if (t > tEnd) break;
   }
   if (!found) {
-    float a = clamp(1. - edge, 0., 1.) * .9;
-    gl_FragColor = vec4(vec3(.09, .09, .1) * a, a);
+    float a = clamp(1. - edge, 0., 1.) * .85;
+    gl_FragColor = vec4(vec3(.05) * a, a);
     return;
   }
-  vec3 nl = normalAt(p);              // in the die's own space
-  vec3 n = nl * uM;                   // and in the world (uM turns the world into the die's space)
-  vec3 v = -rd;
-  vec3 L = normalize(vec3(-.55, .75, .7)), H = normalize(L + v);
+  vec3 nl = normalAt(p);
+  vec3 n = nl * uM, v = -rd;
+  vec3 L = normalize(vec3(-.5, .85, .55)), H = normalize(L + v);
+  vec3 Ld = L * uM;                          // the light, in the die's own space (for shadows)
   float dif = max(dot(n, L), 0.), ndv = max(dot(n, v), 0.);
-  float sp = pow(max(dot(n, H), 0.), 110.), sp2 = pow(max(dot(n, H), 0.), 14.);
-  float fr = pow(1. - ndv, 4.);
-  vec3 r = reflect(rd, n);
-  // a soft studio light, reflected: a long box above and to the left, and a cool one behind on the right
-  float box = smoothstep(.45, .9, r.y) * smoothstep(-.9, -.1, r.x) * smoothstep(.95, .3, r.x);
-  float back = smoothstep(.55, .95, r.x) * smoothstep(-.4, .3, r.y) * .5;
-  // a little shade in the creases
+  float sp = pow(max(dot(n, H), 0.), 120.);
+  float F = .04 + .96 * pow(1. - ndv, 5.);
+  vec3 r = reflect(rd, n), E = env(r);
   float ao = 0.;
-  for (int i = 1; i <= 4; i++) { float s = .06 * float(i); ao += (s - map(p + nl * s).x) / float(i); }
-  ao = clamp(1. - ao * 1.6, .35, 1.);
+  for (int i = 1; i <= 5; i++) { float s = .035 * float(i); ao += (s - map(p + nl * s).x) / float(i); }
+  ao = clamp(1. - ao * 1.8, .25, 1.);
+  float id = hit.y;
   vec3 col;
-  float pip = pips(p, nl, hit.y);
-  if (hit.y < 1.5 && coreSize() < .99) {
-    // the core: dark glass, lit from inside in DiceOS's colours
-    vec3 inner = band(p.y / coreSize());
-    float glow = uCore * (.55 + .45 * sin(uT * 1.7 + p.y * 3.));
-    col = vec3(.02) + inner * glow * (.5 + .5 * ndv) + vec3(1.) * sp * .8 + vec3(.9, .95, 1.) * box * .25 + fr * inner * .6;
+  if (id < 3.5 || (id > 6.5 && id < 7.5)) {
+    // the die's shell: glossy black outside, with the dots; graphite inside, ribbed
+    vec3 q = id > 6.5 ? inLid(p) : id > 2.5 ? inDoorZ(p) : id > 1.5 ? inDoorX(p) : p;
+    bool outside = uOpen < .001 || abs(sdRB(q, vec3(1.), .3)) < .006;
+    if (outside) {
+      float Fb = .012 + .988 * pow(1. - ndv, 5.);                  // (glossy black: a mirror only at a glance)
+      col = vec3(.004, .004, .005) * (.3 + .7 * dif) + Fb * E * .9 + vec3(1.) * sp * .9;
+      float pip = pips(q);
+      col = mix(col, vec3(.92, .92, .93) * (.6 + .4 * dif) + E * .06 + sp * .3, pip);
+    } else {
+      vec3 aq = abs(q);
+      vec2 w = aq.x > aq.y && aq.x > aq.z ? q.yz : aq.y > aq.z ? q.xz : q.xy;
+      float rib = smoothstep(.43, .5, abs(fract(w.x * 9.) - .5)) + smoothstep(.43, .5, abs(fract(w.y * 9.) - .5));
+      col = vec3(.075, .077, .085) * (.45 + .55 * dif) * (1. - .35 * min(rib, 1.)) + F * E * .25 + sp * .25;
+    }
+  } else if (id < 4.5) {
+    col = E * vec3(.92, .93, .95) * .85 + sp;                       // chrome: the shaft and the pins
+  } else if (id < 5.5) {
+    vec3 brass = vec3(.74, .52, .2);
+    col = brass * (.06 + .22 * dif) + brass * brass * E * 1.25 + vec3(1., .92, .75) * sp * .9;   // polished brass: pillars, bridges, the gear trains
   } else {
-    vec3 body = vec3(.0045, .0045, .006);
-    col = body * (.4 + .6 * dif) + vec3(1.) * sp * .85 + vec3(1.) * sp2 * .02 + vec3(.85, .9, 1.) * box * .075 + vec3(.55, .7, 1.) * back * .08 + vec3(.6, .7, .9) * fr * .12;
-    // the dots: white, a touch of shade inside the rim
-    vec3 white = vec3(.93, .93, .95) * (.55 + .45 * dif) + vec3(1.) * sp * .4;
-    col = mix(col, white, pip);
-    // inside a side that lifted off, the colours of the core light it a little
-    if (hit.y > 1.5) col += band(p.y * .5) * uCore * .06 * (1. - ndv);
+    float i = id - 10.;
+    vec3 q = p - vec3(0., (i - 4.) * spacing(), 0.);
+    float rr = length(q.xz), R = plateR(i);
+    float lit = 1. - step(.5, abs(i - uActive)) ;
+    vec3 c = layerC(i);
+    if (q.y > .021 && rr > R * .4 && rr < R * .85) {
+      col = vec3(.03) * (.4 + .6 * dif) + F * E * .4 + sp * .4;   // a chip, with a light on it
+      vec2 qq = r2(q.zx, plateTurn(i));
+      float hs = 6.2831853 / 5., an = atan(qq.x, qq.y);
+      float ca = mod(an + hs, hs) - .5 * hs;
+      vec2 lc = vec2(rr * cos(ca) - R * .64 - .022, rr * sin(ca));
+      float led = 1. - smoothstep(.009, .013, max(abs(lc.x), abs(lc.y)));
+      col += c * led * (1.1 + .9 * sin(uT * 5. + i * 1.7));
+    } else if (rr > R - .006) {
+      col = c * (.35 + .65 * dif) * .85 + c * E * .3 + sp * .7;   // the rim, anodised in its layer's colour
+      col += c * lit * .45;
+    } else {
+      float lathe = .88 + .12 * sin(rr * 420.);                     // machined rings
+      vec3 al = vec3(.6, .61, .63) * lathe;
+      col = al * (.16 + .45 * dif) + al * E * .3 + sp * .5;         // brushed aluminium
+      col = mix(col, col * (.7 + .5 * c), .25 + .35 * lit);
+    }
   }
+  if (uOpen > .001 && id > 1.5) col *= .55 + .45 * shadow(p + nl * .01, Ld);
+  else if (uOpen > .001) col *= .75 + .25 * shadow(p + nl * .01, Ld);
   col *= ao;
   col = pow(col, vec3(1. / 2.2));
   gl_FragColor = vec4(col, 1.);
@@ -196,11 +314,13 @@ void main(){
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const U = {};
-    ['uRes', 'uM', 'uE', 'uT', 'uDist', 'uShift', 'uCore', 'uFov'].forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
+    ['uRes', 'uM', 'uOpen', 'uExpand', 'uT', 'uDist', 'uShift', 'uFov', 'uActive', 'uPaper'].forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
 
     const die = {
-      q: REST.slice(), spin: [0, 0], explode: 0, core: 0, dist: opts.dist || 5.2, shift: [0, 0], zoom: 1, fov: 0.42,
-      quality: Math.min(opts.maxDpr || 1.5, window.devicePixelRatio || 1), dragging: false, still: !!opts.still, idle: opts.idle !== false,
+      q: REST.slice(), spin: [0, 0], open: 0, expand: 0, active: -1, gears: 1, gearT: 0, paper: opts.paper === false ? 0 : 1,
+      dist: opts.dist || 5.2, shift: [0, 0], zoom: 1, fov: 0.42,
+      // sharp: as many dots as the screen has (up to 2 for each CSS pixel), unless it can't keep up
+      quality: Math.min(opts.maxDpr || 2, window.devicePixelRatio || 1), dragging: false, still: !!opts.still, idle: opts.idle !== false,
       extra: [0, 0, 0, 1], slow: 0, lost: false,
     };
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); die.lost = true; });
@@ -217,6 +337,10 @@ void main(){
       die.dragging = true;
     };
     die.release = () => { die.dragging = false; };
+    // the machine's plates (as the shader has them): where plate i is, in the die's units
+    die.plate = (i) => ({ y: (i - 4) * (0.152 + (0.33 - 0.152) * Math.max(0, Math.min(1, die.expand))), r: 0.64 + 0.07 * Math.sin(i * 2.3 + 0.4) });
+    // where the world's directions point, in the die's own space (for labels beside it)
+    die.cols = () => Q.toCols(Q.mul(die.extra, die.q));
     die.rest = REST;
     // where a point on the die is on the screen (CSS pixels, from the canvas's top left)
     die.project = function (pt, inWorld) {
@@ -252,7 +376,7 @@ void main(){
       frames.push(dt); if (frames.length > 40) frames.shift();
       if (frames.length === 40) {
         const avg = frames.reduce((a, b) => a + b, 0) / 40;
-        if (avg > 0.028 && die.quality > 0.6) { die.quality = Math.max(0.6, die.quality * 0.8); frames = []; }
+        if (avg > 0.034 && die.quality > 1) { die.quality = Math.max(1, die.quality * 0.85); frames = []; }
       }
       const k = die.quality, W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
@@ -262,12 +386,15 @@ void main(){
       // uM turns the world into the die's own space: the inverse of a pure turn is its transpose
       gl.uniformMatrix3fv(U.uM, false, new Float32Array([c[0][0], c[1][0], c[2][0], c[0][1], c[1][1], c[2][1], c[0][2], c[1][2], c[2][2]]));
       gl.uniform2f(U.uRes, W, H);
-      gl.uniform1f(U.uE, die.explode);
-      gl.uniform1f(U.uT, now / 1000);
+      die.gearT += dt * die.gears * (die.open > 0.01 ? 1 : 0);
+      gl.uniform1f(U.uOpen, Math.max(0, Math.min(1, die.open)));
+      gl.uniform1f(U.uExpand, Math.max(0, Math.min(1, die.expand)));
+      gl.uniform1f(U.uT, die.gearT);
+      gl.uniform1f(U.uActive, die.active);
+      gl.uniform1f(U.uPaper, die.paper);
       gl.uniform1f(U.uDist, die.dist);
       gl.uniform1f(U.uFov, die.fov / die.zoom);
       gl.uniform2f(U.uShift, die.shift[0] * k, -die.shift[1] * k);
-      gl.uniform1f(U.uCore, die.core);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
     return die;

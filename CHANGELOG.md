@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.1
+
+- DiceWeb 2.9.1: This Dice, in Settings, About, opens like a cabinet into a machine of geared plates, drawn sharp.
+
 ## 2.9.0
 
 - **Smooth.** The desktop was stuck at about 7 frames a second on a Raspberry Pi, and keys and the mouse lagged. Three fixes: Chromium now draws with the graphics chip (a Pi's is on Chromium's "maybe not" list, so everything was left to the CPU); a Pi on a 4K TV draws at 1080p and lets the TV make it big (four times fewer dots; Settings, Screen keeps 4K if you like); and DiceWeb 2.9.0's Smooth glass skips the live blur behind every panel. Settings, Performance can turn the graphics chip off if a screen ever draws wrong with it.

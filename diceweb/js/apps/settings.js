@@ -563,10 +563,12 @@
     // from the computer up, as it is right now. The DiceOS page on the website opens the same die.
     function thisDice() {
       if (!window.DiceGL) return;
-      const box = h('<div class="srow tdice"><canvas aria-label="The Dice die. Drag it to turn it."></canvas><div class="tdice-side"><b>This Dice</b><span class="muted">Drag the die to turn it. Open it to see what it\'s made of, right now.</span><button class="b small" data-nav data-key="ab:open">Open it up</button><ol class="tdice-l" hidden></ol></div></div>');
+      const box = h('<div class="srow tdice"><canvas aria-label="The Dice die. Drag it to turn it."></canvas><div class="tdice-side"><b>This Dice</b><span class="muted">Drag the die to turn it. Open it up: inside is a machine, one geared plate for each part of this Dice, listed as it is right now.</span><button class="b small" data-nav data-key="ab:open">Open it up</button><ol class="tdice-l" hidden></ol></div></div>');
       pane.appendChild(box);
       const cv = box.querySelector('canvas');
-      const die = DiceGL.create(cv, { still: D.reduced(), maxDpr: 1.25, dist: 6.2 });
+      const light = document.documentElement.dataset.look !== 'dark';
+      const die = DiceGL.create(cv, { still: D.reduced(), maxDpr: 1.5, dist: 6.2, paper: light });
+      if (die && light) cv.style.background = '#f1f0ec';
       if (!die) { box.remove(); return; }
       const st = (D.sys && D.sys.status) || {};
       const on = (v) => (v ? 'On' : 'Off');
@@ -592,7 +594,9 @@
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
       const tick = (now) => {
         if (!cv.isConnected) return;
-        die.set({ explode: die.explode + (want - die.explode) * 0.12, core: die.core + (want - die.core) * 0.1, zoom: 1.1 - 0.32 * die.explode });
+        // (it opens like a cabinet, then the machine's plates spread out a little)
+        die.set({ open: die.open + (want - die.open) * 0.08, expand: die.expand + (want * 0.55 - die.expand) * 0.05, zoom: 1.2 - 0.25 * die.open });
+        if (want && die.open > 0.2) die.q = DiceGL.Q.slerp(die.q, DiceGL.REST, 0.06);
         die.frame(now);
         raf = requestAnimationFrame(tick);
       };
