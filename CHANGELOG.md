@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.4
+
+- **Check now no longer sits on "Checking…".** Before it even looked for a newer DiceOS, the updater updated every app from the Dice Store, saying nothing, with no time limit, so on a Pi with apps it could look stuck for a long time. Now it says "Looking for a newer DiceOS…" straight away and checks for DiceOS first. The Store's apps are left to the weekly check, which does them last and gives them half an hour at most (the Store has its own Update all).
+- **Updates from Settings finish properly.** An update ends by restarting Prism, and the updater used to go with it, so it never got to say "Done". It runs on its own now, so it carries on, and it says "Done" before Prism restarts.
+- One update at a time: Check now while the weekly check is going shows that one instead of starting a second. The weekly check writes to the same log, so Settings shows it too.
+- Fixed: on the first start after updating from 2.8 or older, systemd stopped Prism once, 3 minutes in (it was waiting for "I'm fine" messages that Prism didn't know to send yet).
+- DiceWeb 2.9.4.
+
 ## 2.9.3
 
 - **No more black screen with just the pointer.** Starting up, the screen could stay black with only the pointer on it: the desktop's screen was open, but the desktop never drew (most likely Chromium drawing with the graphics chip, new in 2.9.0, failing as it started), and nothing noticed, so it stayed that way until someone restarted it. Now `dice-keepup` watches: the desktop says it's up, and has drawn, every 20 seconds, and if it hasn't 2½ minutes after starting (or goes quiet later) it's started again by itself. After two tries since the computer started, it starts without the graphics chip until the next restart, and the desktop says so. Chromium's leftover "already open" lock is cleared first, too.

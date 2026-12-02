@@ -6,3 +6,6 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/opt/dice/bin/dice-update --auto
+# the same log as Check now, so Settings shows this one too
+StandardOutput=truncate:/var/log/dice-update.log
+StandardError=inherit

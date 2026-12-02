@@ -1,34 +1,50 @@
 #!/bin/sh
 # dice-update: gets the newest DiceOS and swaps it in. It asks the website and GitHub, and takes
 # whichever has the newer one (so a website that hasn't been updated yet doesn't hold it back).
-#   dice-update          update now
-#   dice-update --auto   only if automatic updates are on (the weekly timer uses this)
+#   dice-update          update DiceOS now (Settings' Check now runs this)
+#   dice-update --auto   the weekly check: only if automatic updates are on, and the Dice Store's apps too
+#   dice-update --force  swap the newest in even if it's the same version
 set -e
 SITE=${DICE_SITE:-https://djp7.pythonanywhere.com}
-if [ "$1" = "--auto" ] && ! python3 -c "import json,sys;sys.exit(0 if json.load(open('/etc/dice/settings.json')).get('updates',True) else 1)" 2>/dev/null; then
+SETTINGS=${DICE_SETTINGS:-/etc/dice/settings.json}
+AUTO=0; [ "$1" = "--auto" ] && AUTO=1
+if [ "$AUTO" = 1 ] && ! python3 -c "import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get('updates',True) else 1)" "$SETTINGS" 2>/dev/null; then
   echo "Automatic updates are off."; exit 0
 fi
+# one at a time (Check now while the weekly check is going, say)
+LOCK=${DICE_UPDATE_LOCK:-/run/dice-update.lock}
+if command -v flock >/dev/null 2>&1 && ( : >>"$LOCK" ) 2>/dev/null; then
+  exec 9>>"$LOCK"
+  flock -n 9 || { echo "DiceOS is already updating. It finishes by itself."; exit 0; }
+fi
+echo "Looking for a newer DiceOS..."
 HAVE=$(cat /opt/dice/VERSION 2>/dev/null || echo 0)
-# apps from the Dice Store get their updates too (quietly; it's fine if there are none)
-if command -v flatpak >/dev/null 2>&1; then flatpak update --system -y --noninteractive >/dev/null 2>&1 || true; fi
+# The Dice Store's apps: only the weekly check does them (the Store has its own Update all), after
+# DiceOS, and not for ever. (Before 2.9.4 every check did them first, saying nothing, so Check now
+# could sit on "Checking..." for as long as the apps took.)
+apps() {
+  [ "$AUTO" = 1 ] && command -v flatpak >/dev/null 2>&1 || return 0
+  echo "Updating the apps from the Dice Store..."
+  timeout 1800 flatpak update --system -y --noninteractive >/dev/null 2>&1 || echo "(Some apps couldn't update now; the next check tries again.)"
+}
 GITHUB=${DICE_GITHUB:-https://github.com/dpatel7-dev/DiceOS}
 RAW=$(echo "$GITHUB" | sed 's#https://github.com/#https://raw.githubusercontent.com/#')/main
 newer() { python3 -c "import sys
 v = lambda s: tuple(int(x) for x in (s or '0').strip().split('.') if x.isdigit())
 sys.exit(0 if v(sys.argv[1]) > v(sys.argv[2]) else 1)" "$1" "$2"; }
-FROM_SITE=$(curl -fsSL --max-time 20 "$SITE/versions.json" 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('dice',''))" 2>/dev/null || true)
-FROM_GH=$(curl -fsSL --max-time 20 "$RAW/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
+FROM_SITE=$(curl -fsSL --connect-timeout 10 --max-time 20 "$SITE/versions.json" 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('dice',''))" 2>/dev/null || true)
+FROM_GH=$(curl -fsSL --connect-timeout 10 --max-time 20 "$RAW/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
 NEW=$FROM_SITE; WHERE=site
 if [ -n "$FROM_GH" ] && newer "$FROM_GH" "${FROM_SITE:-0}"; then NEW=$FROM_GH; WHERE=github; fi
 if [ -z "$NEW" ]; then echo "Couldn't reach $SITE or GitHub to check for updates."; exit 1; fi
-if ! newer "$NEW" "$HAVE" && [ "$1" != "--force" ]; then echo "DiceOS $HAVE is the newest."; exit 0; fi
+if ! newer "$NEW" "$HAVE" && [ "$1" != "--force" ]; then echo "DiceOS $HAVE is the newest."; apps; exit 0; fi
 echo "Updating DiceOS $HAVE to $NEW (from $WHERE)..."
 TMP=$(mktemp -d)
 if [ "$WHERE" = github ]; then
-  curl -fsSL --max-time 300 "$GITHUB/archive/refs/heads/main.tar.gz" | tar -xz -C "$TMP"
+  curl -fsSL --connect-timeout 10 --max-time 300 "$GITHUB/archive/refs/heads/main.tar.gz" | tar -xz -C "$TMP"
   mv "$TMP"/DiceOS-main "$TMP/dice" 2>/dev/null || mv "$TMP"/*-main "$TMP/dice"
 else
-  curl -fsSL --max-time 300 "$SITE/dice/dice.tar.gz" | tar -xz -C "$TMP"
+  curl -fsSL --connect-timeout 10 --max-time 300 "$SITE/dice/dice.tar.gz" | tar -xz -C "$TMP"
 fi
 # (Prism, DiceOS's helper, was called diced before 2.9.3: either name means a real DiceOS)
 { [ -f "$TMP/dice/daemon/prism.py" ] || [ -f "$TMP/dice/daemon/diced.py" ]; } || { echo "The download wasn't right; nothing changed."; rm -rf "$TMP"; exit 1; }
@@ -59,6 +75,8 @@ fi
 # Raspberry Pi OS's first user can start with no login shell: the Terminal needs one
 W=$(getent passwd 1000 | cut -d: -f1)
 case "$(getent passwd 1000 | cut -d: -f7)" in */nologin|*/false) [ -n "$W" ] && usermod -s /bin/bash "$W" || true;; esac
-systemctl restart dice.service
-# the screen picks the new DiceOS up by itself (it notices the new version and reloads)
-echo "Done. DiceOS $NEW is in."
+echo "Done. DiceOS $NEW is in. The desktop reloads by itself in a moment."
+# Prism starts again on the new version, and the screen notices and reloads. (Check now runs this in a
+# unit of its own, so it carries on past this.)
+systemctl restart dice.service || true
+apps

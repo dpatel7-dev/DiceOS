@@ -864,11 +864,124 @@ class WatchdogTest(unittest.TestCase):
         prism.keep_watchdog(1, usec='180000000', ask=lambda: True, notify=said.append, forever=False).join(5)
         self.assertEqual(said, ['WATCHDOG=1'])
 
+    def test_first_start_after_an_old_update(self):
+        # started by the dice.service from before 2.9.3 (no watchdog, so no NOTIFY_SOCKET), which Prism has
+        # just replaced: systemd now expects pings, at its usual address
+        d = tempfile.mkdtemp()
+        unit = os.path.join(d, 'dice.service')
+        with open(unit, 'w') as f:
+            f.write('[Service]\nExecStart=x\nWatchdogSec=180\nNotifyAccess=main\n')
+        said = []
+        notify = lambda msg, to=None: said.append((msg, to))  # noqa: E731
+        prism.keep_watchdog(1, ask=lambda: True, notify=notify, forever=False, env={'INVOCATION_ID': 'abc'}, unit=unit).join(5)
+        self.assertEqual(said, [('WATCHDOG=1', '/run/systemd/notify')])
+        # not under systemd, or a service file without one: nothing
+        self.assertIsNone(prism.keep_watchdog(1, ask=lambda: True, notify=notify, env={}, unit=unit))
+        self.assertIsNone(prism.keep_watchdog(1, ask=lambda: True, notify=notify, env={'INVOCATION_ID': 'abc'}, unit=os.path.join(d, 'none')))
+        # started by the new one: systemd said where, and how often
+        said.clear()
+        prism.keep_watchdog(1, ask=lambda: True, notify=notify, forever=False, env={'INVOCATION_ID': 'abc', 'NOTIFY_SOCKET': '/x', 'WATCHDOG_USEC': '180000000'}, unit=unit).join(5)
+        self.assertEqual(said, [('WATCHDOG=1', None)])
+
     def test_service_has_the_watchdog(self):
         unit = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'system', 'dice.service')).read()
         self.assertIn('WatchdogSec=', unit)
         self.assertIn('Restart=always', unit)
         self.assertIn('StartLimitIntervalSec=0', unit)
+
+
+class UpdateTest(unittest.TestCase):
+    """Check now says what it's doing straight away, and the Store's apps never hold it up."""
+    TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bin', 'dice-update')
+
+    def updater(self, *args, held=False):
+        d = tempfile.mkdtemp()
+        bin_ = os.path.join(d, 'bin')
+        os.makedirs(bin_)
+        rec = os.path.join(d, 'flatpak.txt')
+        # the newest is "0", so it never swaps anything in here
+        fakes = {'curl': 'for a; do u=$a; done\ncase "$u" in *versions.json) echo \'{"dice":"0"}\';; *VERSION) echo 0;; esac\n',
+                 'flatpak': 'echo "flatpak $*" >> "%s"\necho "(apps)" >&2\n' % rec}
+        for name, body in fakes.items():
+            with open(os.path.join(bin_, name), 'w') as f:
+                f.write('#!/bin/sh\n' + body)
+            os.chmod(os.path.join(bin_, name), 0o755)
+        settings = os.path.join(d, 'settings.json')
+        with open(settings, 'w') as f:
+            json.dump({'updates': True}, f)
+        lock = os.path.join(d, 'update.lock')
+        env = dict(os.environ, PATH=bin_ + os.pathsep + os.environ['PATH'], DICE_SITE='https://site.test',
+                   DICE_GITHUB='https://github.com/x/DiceOS', DICE_SETTINGS=settings, DICE_UPDATE_LOCK=lock)
+        holder = None
+        if held:
+            import fcntl
+            holder = open(lock, 'a')
+            fcntl.flock(holder, fcntl.LOCK_EX)
+        try:
+            p = subprocess.run(['sh', self.TOOL] + list(args), capture_output=True, text=True, env=env, timeout=60)
+        finally:
+            if holder:
+                holder.close()
+        return p, prism.read(rec)
+
+    def test_check_now_says_something_first_and_leaves_the_apps(self):
+        p, apps = self.updater()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], 'Looking for a newer DiceOS...')
+        self.assertIn('is the newest', lines[-1])
+        self.assertEqual(apps, '')                                    # the Store's apps wait for the weekly check
+
+    def test_the_weekly_check_does_the_apps_last(self):
+        p, apps = self.updater('--auto')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], 'Looking for a newer DiceOS...')
+        self.assertIn('is the newest', lines[1])
+        self.assertEqual(lines[2], 'Updating the apps from the Dice Store...')
+        self.assertIn('flatpak update --system -y --noninteractive', apps)
+
+    def test_one_at_a_time(self):
+        p, apps = self.updater(held=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), 'DiceOS is already updating. It finishes by itself.')
+
+    def test_settings_check_now(self):
+        calls = []
+        state = {'dice-update-now.service': 'inactive', 'dice-update.service': 'inactive'}
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            if cmd[:2] == ['systemctl', 'show']:
+                return 0, state[cmd[-1]]
+            return 0, ''
+        log = os.path.join(tempfile.mkdtemp(), 'dice-update.log')
+        with open(log, 'w') as f:
+            f.write('the last one\n')
+        old_run, old_log = prism.run, prism.update_log
+        prism.run, prism.update_log = run, lambda: log
+        try:
+            # in a unit of its own, so restarting Prism at the end doesn't stop it partway
+            self.assertEqual(prism.System.update(None, systemd=True), {'ok': True})
+            started = [c for c in calls if c[0] == 'systemd-run']
+            self.assertEqual(len(started), 1)
+            self.assertIn('--unit=dice-update-now.service', started[0])
+            self.assertIn(log, started[0])
+            self.assertEqual(prism.read(log), '')                      # a fresh log for this one
+            # the weekly check is going already: that's the one to watch, not a second
+            calls.clear()
+            state['dice-update.service'] = 'activating'
+            with open(log, 'w') as f:
+                f.write('Looking for a newer DiceOS...\n')
+            self.assertEqual(prism.System.update(None, systemd=True), {'ok': True, 'running': True})
+            self.assertFalse([c for c in calls if c[0] == 'systemd-run'])
+            self.assertIn('Looking', prism.read(log))
+        finally:
+            prism.run, prism.update_log = old_run, old_log
+
+    def test_weekly_check_writes_the_same_log(self):
+        unit = prism.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'system', 'dice-update.service'))
+        self.assertIn('StandardOutput=truncate:/var/log/dice-update.log', unit)
 
 
 class DiceLinkTest(unittest.TestCase):

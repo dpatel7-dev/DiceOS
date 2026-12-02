@@ -145,6 +145,15 @@ def read(path, default=''):
         return default
 
 
+# Updates: Check now runs bin/dice-update as dice-update-now; the weekly check is dice-update.service.
+# Both write the same log, which Settings shows.
+UPDATE_UNITS = ('dice-update-now.service', 'dice-update.service')
+
+
+def update_log():
+    return '/var/log/dice-update.log' if os.getuid() == 0 else os.path.expanduser('~/.dice-update.log')
+
+
 def load_settings(path):
     try:
         with open(path) as f:
@@ -1874,11 +1883,26 @@ class System:
         return {'ok': True, 'path': files.show(path)}
 
     # -- updates --
-    def update(self):
+    def update(self, systemd=None):
         tool = os.path.join(ROOT, 'bin', 'dice-update')
         if not os.path.exists(tool):
             return {'ok': False, 'error': 'The updater is missing.'}
-        log = '/var/log/dice-update.log' if os.getuid() == 0 else os.path.expanduser('~/.dice-update.log')
+        log = update_log()
+        if systemd is None:
+            systemd = os.getuid() == 0 and os.path.isdir('/run/systemd/system') and bool(shutil.which('systemd-run'))
+        if systemd:
+            # one at a time: one that's going already (the weekly check, or Check now a moment ago) is the
+            # one Settings shows, since both write the same log
+            for unit in UPDATE_UNITS:
+                if run(['systemctl', 'show', '-p', 'ActiveState', '--value', unit], timeout=10)[1] in ('active', 'activating'):
+                    return {'ok': True, 'running': True}
+            open(log, 'w').close()
+            # in a unit of its own: an update ends by restarting Prism, and whatever Prism started itself
+            # stops with it (so before 2.9.4 an update from Settings never got to say "Done")
+            code, _ = run(['systemd-run', '--unit=' + UPDATE_UNITS[0], '--collect', '--quiet',
+                           '/bin/sh', '-c', 'exec "$0" >"$1" 2>&1', tool, log], timeout=20)
+            if code == 0:
+                return {'ok': True}
         with open(log, 'w') as f:
             subprocess.Popen([tool], stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
         return {'ok': True}
@@ -3582,8 +3606,7 @@ class Handler(BaseHTTPRequestHandler):
             ctype = mimetypes.guess_type(real)[0] or 'application/octet-stream'
             return self.send(200, data, ctype, {'Content-Disposition': '%s; filename="%s"' % ('attachment' if q.get('download') else 'inline', urllib.parse.quote(os.path.basename(real)))})
         if path == '/api/update':
-            log = '/var/log/dice-update.log' if os.getuid() == 0 else os.path.expanduser('~/.dice-update.log')
-            return self.send(200, {'log': read(log)[-4000:]})
+            return self.send(200, {'log': read(update_log())[-4000:]})
         if path == '/api/bluetooth':
             return self.send(200, sysm.bluetooth())
         if path == '/api/remote':
@@ -4056,13 +4079,30 @@ def sd_notify(msg, path=None):
         return False
 
 
-def keep_watchdog(port, usec=None, ask=None, notify=sd_notify, forever=True):
+def unit_watchdog_usec(path):
+    """dice.service's WatchdogSec as systemd has it on disk, in microseconds ('' if it has none)."""
+    m = re.search(r'^\s*WatchdogSec\s*=\s*(\d+)\s*s?\s*$', read(path), re.M)
+    return str(int(m.group(1)) * 1000000) if m else ''
+
+
+def keep_watchdog(port, usec=None, ask=None, notify=sd_notify, forever=True, env=None,
+                  unit='/etc/systemd/system/dice.service'):
     """systemd restarts this helper if it stops answering (dice.service's WatchdogSec): every so often it
     asks itself, the way the desktop would, and tells systemd it's fine only when it got an answer.
     (A helper that's stuck would otherwise leave the desktop waiting, and the screen black, for good.)"""
-    usec = usec if usec is not None else os.environ.get('WATCHDOG_USEC')
+    env = os.environ if env is None else env
+    usec = usec if usec is not None else env.get('WATCHDOG_USEC')
+    to = None
+    if not usec and env.get('INVOCATION_ID') and not env.get('NOTIFY_SOCKET'):
+        # The first start after an update from before 2.9.3: systemd started this with the old
+        # dice.service (no watchdog), then ensure_system_files put the new one in and told systemd, which
+        # now expects these pings, from this very helper, at systemd's usual address. Without them it
+        # would stop Prism once, 3 minutes in.
+        usec = unit_watchdog_usec(unit)
+        to = '/run/systemd/notify'
     if not usec:
         return None
+    say = notify if to is None else (lambda msg: notify(msg, to))
     every = max(2.0, int(usec) / 1e6 / 3)
 
     def fine():
@@ -4076,7 +4116,7 @@ def keep_watchdog(port, usec=None, ask=None, notify=sd_notify, forever=True):
     def loop():
         while True:
             if ask():
-                notify('WATCHDOG=1')
+                say('WATCHDOG=1')
             if not forever:
                 return
             time.sleep(every)

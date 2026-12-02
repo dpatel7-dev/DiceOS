@@ -18,7 +18,7 @@
     brightness: dev.backlight ? 0.9 : null, battery: dev.battery ? { percent: 76, charging: false } : null,
     settings: cfg.settings || {},
   };
-  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.9.3', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
+  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.9.4', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
   const NETS = [[cfg.wifi && cfg.wifi.ssid ? cfg.wifi.ssid : 'Home', 84, true], ['Upstairs 5G', 61, true], ['Library Guest', 42, false], ['Printer-4F2A', 23, true]];
   const tell = (msg) => { try { parent.postMessage(Object.assign({ dice: 'emu' }, msg), location.origin); } catch (e) { /* not in the emulator after all */ } };
   const reply = (data, status) => new Response(JSON.stringify(data), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
@@ -214,7 +214,7 @@
       case '/api/open': tell({ event: 'log', text: 'Opened ' + (b.name || b.url) + (b.full ? ' as a full-screen app' : ' in the browser') + ' (pretend)' }); if (!b.full) window.open(b.url, '_blank', 'noopener'); return reply({ ok: true });
       case '/api/update':
         if (method === 'POST') { updateAsked = Date.now(); return reply({ ok: true }); }
-        return reply({ log: Date.now() - updateAsked < 2500 ? 'Checking the website for a newer DiceOS…' : 'Checking the website for a newer DiceOS…\nThis is the newest DiceOS.' });
+        return reply({ log: Date.now() - updateAsked < 2500 ? 'Looking for a newer DiceOS...' : 'Looking for a newer DiceOS...\nDiceOS ' + window.DICE_SYS.version + ' is the newest.' });
       case '/api/apps': return reply(method === 'POST' ? appsDo(b) : appsStatus());
       case '/api/apps/search': return reply({ ok: true, items: appsSearch(lastQuery) });
       case '/api/apps/icon': return reply({ ok: false }, 404);

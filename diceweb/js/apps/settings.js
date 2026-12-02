@@ -538,10 +538,33 @@
         });
         const up = h('<button class="b small" data-nav data-key="sys:update">' + D.glyph('restart', 2) + 'Check now</button>');
         const log = h('<pre class="uplog" hidden></pre>');
-        up.onclick = () => { D.sys.post('/api/update').then(() => { log.hidden = false; log.textContent = 'Checking…'; const t = setInterval(() => D.sys.get('/api/update').then((r) => { log.textContent = r.log || 'Checking…'; if (/newest|Done|Couldn't|wasn't right/.test(r.log || '')) clearInterval(t); }), 1500); }); };
+        // what the updater says once it's finished, one way or another
+        const over = /newest|Done|Couldn't|wasn't right|already updating|updates are off/;
+        let ticking = 0;
+        up.onclick = () => {
+          if (ticking) return;
+          const t0 = Date.now();
+          let said = '';
+          const stop = () => { clearInterval(ticking); ticking = 0; up.disabled = false; };
+          // what it has said so far, and, until it's finished, how long it's been going (so it never looks stuck)
+          const paint = () => {
+            const s = Math.floor((Date.now() - t0) / 1000);
+            log.hidden = false;
+            log.textContent = (said || 'Looking for a newer DiceOS…') + (over.test(said) ? '' : '\nStill going (' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ')');
+          };
+          up.disabled = true;
+          D.sys.post('/api/update').then(() => {
+            paint();
+            ticking = setInterval(() => {
+              if (!log.isConnected) return stop();
+              // (while Prism restarts onto the new version it doesn't answer for a moment: keep asking)
+              D.sys.get('/api/update').then((r) => { said = (r.log || '').trim(); }, () => {}).then(() => { paint(); if (over.test(said)) stop(); });
+            }, 1500);
+          }, () => { up.disabled = false; });
+        };
         pane.appendChild(row('Update DiceOS', 'DiceOS ' + esc(D.sys.info.version) + '. Gets the newest DiceOS from the website.', up));
         pane.appendChild(log);
-        pane.appendChild(row('Automatic updates', 'Checks once a week.', sw(D.sys.settings.updates !== false, (v) => D.sys.saveSettings({ updates: v }), 'sys:auto', 'Automatic updates')));
+        pane.appendChild(row('Automatic updates', 'Checks once a week, and updates your apps from the Dice Store too.', sw(D.sys.settings.updates !== false, (v) => D.sys.saveSettings({ updates: v }), 'sys:auto', 'Automatic updates')));
       },
       about() {
         pane.appendChild(h('<h2>About</h2>'));
