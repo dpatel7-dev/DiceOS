@@ -63,6 +63,35 @@ GPU="$GPU --disable-background-timer-throttling --disable-renderer-backgrounding
 # dice-keepup waits for the system helper, starts Chromium and makes sure the desktop really comes up:
 # if it doesn't (or goes quiet), it starts it again, and after two tries without the graphics chip
 PROFILE="$HOME/.config/dice/shell"
+# The desktop is Dice, not a web browser: it never offers to save a password you type into it (Wi-Fi's,
+# Dice Cloud's...) or to fill forms in. Chromium draws it, and those were Chromium's own offers showing
+# through. (Lens, the browser, keeps its password manager, for signing in to websites.)
+mkdir -p "$PROFILE/Default"
+python3 - "$PROFILE/Default/Preferences" <<'PY' 2>/dev/null || true
+import json, sys
+path = sys.argv[1]
+try:
+    with open(path) as f:
+        prefs = json.load(f)
+    if not isinstance(prefs, dict):
+        prefs = {}
+except (OSError, ValueError):
+    prefs = {}
+want = {('credentials_enable_service',): False, ('credentials_enable_autosignin',): False,
+        ('profile', 'password_manager_enabled'): False, ('autofill', 'profile_enabled'): False,
+        ('autofill', 'credit_card_enabled'): False}
+changed = False
+for keys, value in want.items():
+    d = prefs
+    for k in keys[:-1]:
+        d = d.setdefault(k, {}) if isinstance(d.get(k, {}), dict) else d.setdefault(k + '_', {})
+    if d.get(keys[-1]) is not value:
+        d[keys[-1]] = value
+        changed = True
+if changed:
+    with open(path, 'w') as f:
+        json.dump(prefs, f)
+PY
 desktop() {
   # shellcheck disable=SC2086
   python3 "$DICE/bin/dice-keepup" --profile "$PROFILE" -- "$CHROME" --kiosk --app=http://127.0.0.1:7070/ --ozone-platform=wayland $SHIELD $GPU \

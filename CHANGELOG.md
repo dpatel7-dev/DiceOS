@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.12.2
+
+- **Fixed: joining Wi-Fi said "802-11-wireless-security.key-mgmt: property is missing".** NetworkManager 1.48 and newer sometimes can't tell what kind of password a network takes. When that happens, Prism makes the network's settings itself, saying which kind from what the network announces (WPA2, or WPA3's SAE), and joins it. A school or work network that signs in with a name says so plainly.
+- **Lens opens as a window.** Lens's windows have their own class (`--class=dice-lens`), and labwc's rule opens each one 1280 x 760, placed over the desktop, even when Lens last had it filling the screen (as every window did before windows).
+- The desktop's Chromium never offers to save passwords or fill forms (it's Dice, not a browser); Lens keeps its password manager.
+- The start report (DICE-LAST-START.txt) says which screen ran (labwc or cage), which labwc is installed, and whether it stopped as it started.
+- DiceWeb 2.12.2: the Cloud PC tutorial, and the reason apps aren't in windows shown as DiceOS starts.
+
 ## 2.12.1
 
 - **Dice Cloud PC games draw on the graphics card.** Before, `--gaming` only installed Sunshine, and the desktop it streamed was a screen in memory drawn by the processor, far too slow for games. Now `--gaming` gets NVIDIA's driver if it's missing (then asks for a restart and the same line again), runs Xorg on the card with a 1920 x 1080 screen in memory (`dice-gpu-x.service`, `/etc/X11/dice-gpu.conf`), puts the desktop on that screen (the browser still sees it, through x11vnc), and adds Steam (with the card's 32-bit drawing) and Sunshine as a service, with sound, and the keyboard, mouse and controllers through uinput.

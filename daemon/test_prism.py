@@ -1080,6 +1080,49 @@ class GraphicsTest(unittest.TestCase):
         self.assertEqual(w.state['error'], '')
         self.assertFalse(w.act('nonsense')['ok'])
 
+    def test_joins_wifi_when_networkmanager_cant_tell_the_password_kind(self):
+        calls = []
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            if cmd[:3] == ['nmcli', 'radio', 'wifi']:
+                return 0, 'enabled'
+            if cmd[:4] == ['nmcli', 'dev', 'wifi', 'connect']:
+                return 4, 'Error: 802-11-wireless-security.key-mgmt: property is missing.'
+            if cmd[:6] == ['nmcli', '-t', '-f', 'SSID,SECURITY', 'dev', 'wifi']:
+                return 0, 'Neighbour:WPA2\nHome Wi-Fi\\: 5G:WPA3\nSchool:WPA2 802.1X\n'
+            if cmd[:5] == ['nmcli', '-t', '-f', 'DEVICE,TYPE', 'dev']:
+                return 0, 'eth0:ethernet\nwlan0:wifi\nlo:loopback\n'
+            return 0, ''
+        real = prism.run
+        prism.run = fake
+        try:
+            me = prism.System.__new__(prism.System)
+            r = me.wifi_connect('Home Wi-Fi: 5G', 'hunter22')
+            self.assertTrue(r['ok'])
+            add = next(c for c in calls if c[:3] == ['nmcli', 'connection', 'add'])
+            self.assertIn('sae', add)                                         # WPA3 only: SAE
+            self.assertEqual(add[add.index('ifname') + 1], 'wlan0')
+            self.assertEqual(add[add.index('wifi-sec.psk') + 1], 'hunter22')
+            self.assertEqual(calls[-1], ['nmcli', 'connection', 'up', 'id', 'Home Wi-Fi: 5G'])
+            calls.clear()
+            self.assertTrue(me.wifi_connect('Neighbour', 'pw123456')['ok'])
+            self.assertIn('wpa-psk', next(c for c in calls if c[:3] == ['nmcli', 'connection', 'add']))
+            r = me.wifi_connect('School', 'pw123456')                         # a sign-in network: says so plainly
+            self.assertFalse(r['ok'])
+            self.assertIn('name and password', r['error'])
+        finally:
+            prism.run = real
+        self.assertTrue(prism.friendly_nm('Error: 802-11-wireless-security.key-mgmt: property is missing.').startswith('DiceOS couldn\'t tell what kind'))
+
+    def test_lens_windows_open_as_windows(self):
+        import xml.etree.ElementTree as ET
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+        rc = ET.parse(os.path.join(root, 'labwc', 'rc.xml')).getroot()
+        rules = {r.get('identifier'): [a.get('name') for a in r.findall('action')] for r in rc.iter('windowRule')}
+        self.assertEqual(rules['dice-lens'], ['UnMaximize', 'ResizeTo', 'AutoPlace'])
+        self.assertEqual(rules['*127.0.0.1__*'], ['ToggleAlwaysOnBottom'])   # (and the desktop stays underneath)
+        self.assertIn('--class=dice-lens', prism.LENS_ARGS)
+
     def test_minecraft_starts_on_a_pi(self):
         self.assertEqual(prism.app_env_args('org.prismlauncher.PrismLauncher', 'Raspberry Pi 5 Model B Rev 1.0'),
                          ['--env=MESA_GLSL_VERSION_OVERRIDE=330', '--env=MESA_GL_VERSION_OVERRIDE=3.3'])

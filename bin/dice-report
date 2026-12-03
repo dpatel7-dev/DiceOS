@@ -22,6 +22,11 @@ state() { printf '  %-34s %s\n' "$1" "$(systemctl is-active "$1" 2>/dev/null) / 
   echo "---- the desktop (dice-session@$WHO) ----"
   journalctl -b -u "dice-session@$WHO.service" --no-pager -n 40 -o short-monotonic 2>/dev/null
   echo
+  echo "---- the screen: apps in windows (labwc) or one at a time (cage) ----"
+  echo "  running: $(pgrep -x labwc >/dev/null && echo labwc || { pgrep -x cage >/dev/null && echo cage || echo neither; })"
+  echo "  labwc: $(command -v labwc >/dev/null && labwc --version 2>&1 | head -n 1 || echo 'not installed')"
+  echo "  labwc stopped as it started (this start): $(cat "$(getent passwd 1000 | cut -d: -f6)/.config/dice/labwc-tries" 2>/dev/null || echo never)"
+  echo
   echo "---- dice-boot ----"
   journalctl -b -u dice-boot.service --no-pager -n 25 -o short-monotonic 2>/dev/null
   echo

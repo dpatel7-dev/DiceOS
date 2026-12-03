@@ -49,5 +49,12 @@
     <windowRule identifier="*127.0.0.1__*" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes">
       <action name="ToggleAlwaysOnBottom" />
     </windowRule>
+    <!-- Lens (Prism starts it with class dice-lens): each window opens as a window over the desktop,
+         not filling the screen, even if Lens last had it full size (as it was before windows) -->
+    <windowRule identifier="dice-lens">
+      <action name="UnMaximize" />
+      <action name="ResizeTo" width="1280" height="760" />
+      <action name="AutoPlace" />
+    </windowRule>
   </windowRules>
 </labwc_config>

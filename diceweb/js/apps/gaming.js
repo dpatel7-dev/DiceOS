@@ -137,7 +137,7 @@
         out += '<section class="dg-sec"><div class="dg-h2"><h2>Play in the cloud</h2></div><p class="muted dg-sub">Each opens in its own window and needs your own account there (some need a subscription).' + (os ? ' Home on the remote comes back.' : '') + '</p><div class="dg-clouds" data-row>' +
           CLOUD.map((s) => '<button class="dg-cloud" data-nav data-key="dg:cloud:' + s.id + '" data-a="Open" style="--gc:' + s.c + '"><span class="dg-cico"><b>' + s.mono + '</b></span><span class="dg-cn">' + esc(s.name) + '</span><small>' + esc(s.about) + '</small></button>').join('') + '</div>' +
           minecraft() +
-                    (D.app('cloudpc') ? '<div class="dg-card glass dg-cpc"><b>Or your own Dice Cloud PC</b><p>A whole computer in the cloud that\'s yours: rent one with an NVIDIA graphics card by the hour (from about $0.10 to $0.76 an hour), put DiceOS\'s Cloud PC kit on it with one line, and its Steam games and desktop stream here. DiceGaming pairs with it by itself. It\'s your Dice Cloud storage too.</p><button class="b small go" data-nav data-key="dg:cpc">' + D.glyph('cloud', 2) + 'Open Dice Cloud PC</button></div>' : '') + '</section>';
+                    (D.app('cloudpc') ? '<div class="dg-card glass dg-cpc"><b>Or your own Dice Cloud PC</b><p>A whole computer in the cloud that\'s yours: rent one with an NVIDIA graphics card by the hour (from about $0.10 to $0.76 an hour), put DiceOS\'s Cloud PC kit on it with one line, and its Steam games and desktop stream here. DiceGaming pairs with it by itself. It\'s your Dice Cloud storage too.</p><div class="dca-btns"><button class="b small go" data-nav data-key="dg:cpcguide">' + D.glyph('pad', 2) + 'Set one up, step by step</button><button class="b small" data-nav data-key="dg:cpc">' + D.glyph('cloud', 2) + 'Open Dice Cloud PC</button></div></div>' : '') + '</section>';
         out += pcPart;
         // ---- how to set up the PC ----
         if (g.hosts.length || showPc) out += '<section class="dg-sec"><div class="dg-h2"><h2>Setting up a gaming PC</h2></div><ol class="dg-steps">' +
@@ -170,6 +170,7 @@
       on('[data-key="dg:addhost"]', addHost);
       on('[data-key="dg:showpc"]', () => { showPc = true; paint(); });
       on('[data-key="dg:cpc"]', () => D.launch('cloudpc'));
+      on('[data-key="dg:cpcguide"]', () => D.launch('cloudpc', { arg: 'guide' }));
       on('[data-key="dg:mcshadow"]', () => openCloud(CLOUD.find((x) => x.id === 'shadow')));
       on('[data-key="dg:mc:open"]', () => { D.toast({ icon: 'pad', c: '#7c4dff', title: 'Opening Prism Launcher', text: 'Alt + F4 or its close button comes back to Dice.' }); D.sys.post('/api/apps', { action: 'open', id: PRISM_LAUNCHER }).then((r) => { if (!r || !r.ok) D.toast({ icon: 'pad', c: '#ff4d5e', title: 'Couldn\'t open Prism Launcher', text: (r && r.error) || '' }); }); });
       on('[data-key="dg:mc:get"]', () => D.sys.post('/api/apps', status && status.flathub ? { action: 'install', id: PRISM_LAUNCHER } : { action: 'setup' }).then(refresh));

@@ -95,6 +95,23 @@
     }).catch(() => {});
   }, 15000);
   setInterval(beat, 20000);
+  // apps meant to open in windows, but they don't: say why straight away, with the fix, instead of
+  // leaving it in Settings, Screen (once each time DiceOS starts, and not while that's what's being fixed)
+  setTimeout(() => {
+    call('GET', '/api/windows').then((w) => {
+      if (!w || !w.why || w.why === 'on' || w.why === 'off' || w.busy || sessionStorage.getItem('dice.winAsked')) return;
+      try { sessionStorage.setItem('dice.winAsked', '1'); } catch (e) { /* fine */ }
+      const act = w.why === 'restart' ? ['Restart the desktop', () => call('POST', '/api/power', { action: 'restart-desktop' })]
+        : w.can_get ? [w.why === 'old' ? 'Get the newer one' : 'Get it', () => call('POST', '/api/windows', { action: 'get' }).then(() => D.toast({ icon: 'store', c: '#3a9be8', title: 'Getting labwc', text: 'It asks to restart the desktop when it\'s in.' }))]
+          : w.why === 'failed' ? ['Try again', () => call('POST', '/api/windows', { action: 'retry' }).then(() => call('POST', '/api/power', { action: 'restart-desktop' }))] : null;
+      // (nothing DiceOS can do about it from here: say so once, not every start)
+      try { if (!act && localStorage.getItem('dice.winTold') === w.why) return; localStorage.setItem('dice.winTold', w.why); } catch (e) { /* fine */ }
+      const said = w.said && w.said.length ? ' What it said: ' + w.said.join(' / ') : '';
+      D.ask({ title: 'Apps aren\'t opening in windows yet', text: w.text + said + (act ? '' : ' Settings, Screen has the details.'),
+        buttons: (act ? [{ label: act[0], value: true, go: true }] : []).concat([{ label: act ? 'Not now' : 'OK', value: false }]) })
+        .then((ok) => { if (ok && act) { if (D.saveSession) D.saveSession(); D.save(true); act[1](); } });
+    }).catch(() => {});
+  }, 9000);
   // started again without the graphics chip, after it didn't come up with it: say so, once
   if (/[?&]safe=1\b/.test(location.search)) {
     setTimeout(() => D.toast({ icon: 'tv', c: '#f5c431', title: 'The screen had trouble starting',

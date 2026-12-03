@@ -1136,7 +1136,9 @@ def extension_args(app=False, home=None, owner=None, fresh=True):
 
 # Lens's switches: no first-run questions, no asking to be the default (it is), passwords kept
 # by Chromium itself, no "didn't shut down correctly" bubble, sound and video without a click first
-LENS_ARGS = ['--no-first-run', '--no-default-browser-check', '--password-store=basic', '--hide-crash-restore-bubble',
+# (--class=dice-lens: Lens's windows' name for labwc, whose rule opens each as a window, not filling
+# the screen, whatever size Lens last had: labwc/rc.xml)
+LENS_ARGS = ['--class=dice-lens', '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--hide-crash-restore-bubble',
              '--disable-session-crashed-bubble', '--autoplay-policy=no-user-gesture-required', '--check-for-update-interval=31536000']
 
 
@@ -2231,7 +2233,27 @@ class System:
         self.wifi_radio()
         cmd = ['nmcli', 'dev', 'wifi', 'connect', ssid] + (['password', password] if password else [])
         code, out = run(cmd, timeout=40)
+        if code != 0 and password and re.search(r'key-mgmt|property is missing|Secrets were required', out or ''):
+            # NetworkManager 1.48 and newer sometimes can't tell what kind of password a network takes
+            # ("802-11-wireless-security.key-mgmt: property is missing"). So the network is made by hand,
+            # saying which kind (from what the network itself announces), and then joined.
+            code, out = self.wifi_join_by_hand(ssid, password)
         return {'ok': code == 0, 'error': None if code == 0 else friendly_nm(out)}
+
+    def wifi_join_by_hand(self, ssid, password):
+        code, out = run(['nmcli', '-t', '-f', 'SSID,SECURITY', 'dev', 'wifi', 'list'], timeout=10)
+        sec = next((p[1] for p in (split_nm(l) for l in (out or '').splitlines()) if len(p) >= 2 and p[0] == ssid), '')
+        if '802.1X' in sec:
+            return 1, 'This network signs in with a name and password (a school or work network), which DiceOS can\'t join yet.'
+        key = 'sae' if 'WPA3' in sec and not re.search(r'WPA[12]', sec) else 'wpa-psk'
+        _, devs = run(['nmcli', '-t', '-f', 'DEVICE,TYPE', 'dev'], timeout=6)
+        wifi = next((p[0] for p in (split_nm(l) for l in (devs or '').splitlines()) if len(p) >= 2 and p[1] == 'wifi'), '')
+        run(['nmcli', 'connection', 'delete', 'id', ssid], timeout=10)  # (the half-made one the first try left)
+        code, out = run(['nmcli', 'connection', 'add', 'type', 'wifi', 'con-name', ssid, 'ssid', ssid] + (['ifname', wifi] if wifi else [])
+                        + ['wifi-sec.key-mgmt', key, 'wifi-sec.psk', password], timeout=15)
+        if code != 0:
+            return code, out
+        return run(['nmcli', 'connection', 'up', 'id', ssid], timeout=45)
 
     def wifi_power(self, on):
         code, out = run(['nmcli', 'radio', 'wifi', 'on' if on else 'off'])
@@ -3147,8 +3169,12 @@ def split_nm(line):
 
 def friendly_nm(text):
     t = text or ''
-    if 'Secrets were required' in t or 'password' in t.lower():
+    if 'name and password' in t:
+        return t
+    if 'Secrets were required' in t or 'password' in t.lower() or 'psk: property is invalid' in t:
         return 'That password didn\'t work.'
+    if 'key-mgmt' in t:
+        return 'DiceOS couldn\'t tell what kind of password this network takes. Try again; if it still won\'t join, restart the computer.'
     if 'No network with SSID' in t:
         return 'That network isn\'t in range.'
     return t.replace('Error: ', '') or 'It didn\'t connect.'

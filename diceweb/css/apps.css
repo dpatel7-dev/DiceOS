@@ -1170,6 +1170,25 @@ html[data-input="pad"] .dca-file, html[data-input="remote"] .dca-file { width: 2
 .cpc-co span { color: var(--ink); }
 .cpc-co .cpc-price { font-family: var(--pixel); color: color-mix(in oklab, #3550b8 55%, var(--ink)); }
 .cpc-co small { color: var(--muted); line-height: 1.4; margin-bottom: 6px; }
+/* setting one up, step by step: the steps down the side, the one you're on beside them */
+.cpc-add { display: flex; flex-wrap: wrap; gap: 10px; }
+.cpg-head { justify-content: space-between; align-items: flex-start; }
+.cpg-pick { text-align: left; font: inherit; color: inherit; border: 0; cursor: pointer; min-height: 120px; }
+.cpg { display: grid; grid-template-columns: minmax(200px, 260px) 1fr; gap: 22px; align-items: start; }
+.cpg-list { margin: 0; padding: 0; list-style: none; counter-reset: cpg; display: grid; gap: 2px; }
+.cpg-list li { counter-increment: cpg; }
+.cpg-list button { width: 100%; display: flex; gap: 10px; align-items: baseline; text-align: left; font: inherit; font-size: .92rem; color: var(--muted); background: none; border: 0; border-radius: 10px; padding: 7px 10px; cursor: pointer; }
+.cpg-list button::before { content: counter(cpg); flex: none; width: 1.6em; font-family: var(--pixel); color: var(--muted); }
+.cpg-list li.done button { color: var(--ink); }
+.cpg-list li.done button::before { content: '\2713'; color: #3fa26b; }
+.cpg-list li.here button { color: var(--ink); background: color-mix(in srgb, #3550b8 16%, transparent); }
+.cpg-list li.here button::before { color: color-mix(in oklab, #3550b8 55%, var(--ink)); }
+.cpg-step { padding: 22px 26px; border-radius: 24px; display: grid; gap: 12px; align-content: start; }
+.cpg-step h2 { margin: 4px 0 0; font: 500 1.6rem/1.1 var(--pixel); }
+.cpg-step p { margin: 0; max-width: 40em; line-height: 1.55; }
+.cpg-step p b { color: var(--ink); }
+.cpg-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; }
+@media (max-width: 760px) { .cpg { grid-template-columns: 1fr; } }
 /* (2.7) a window being dragged: its own layer, and nothing inside reacts to the pointer passing over */
 .win.dragging { will-change: translate; }
 .win.dragging .wbody { pointer-events: none; }
