@@ -387,7 +387,11 @@
         pane.appendChild(row('Frame limit for backgrounds', 'The moving pictures. Lower saves battery.', seg([[15, '15'], [30, '30'], [60, '60'], [0, 'None']], D.state.fps, (v) => D.set('fps', v), 'perf:f')));
         const now = D.prefs.smooth() ? 'Smooth now' : 'Full glass now';
         pane.appendChild(row('Glass', 'Smooth keeps the look but skips blurring what\'s behind each panel, which is most of a Raspberry Pi\'s work: typing and moving things stay quick. The world behind stays still unless the computer has frames to spare. Auto picks Smooth when the screen falls behind (' + now + ').',
-          seg([['auto', 'Auto'], ['on', 'Smooth'], ['off', 'Full glass']], D.state.smooth || 'auto', (v) => { D.set('smooth', v); if (v !== 'auto') D.set('smoothAuto', false); D.prefs.live(); show('perf'); }, 'perf:g')));
+          seg([['auto', 'Auto'], ['on', 'Smooth'], ['off', 'Full glass']], D.state.smooth || 'auto', (v) => {
+            D.prefs.glass(v);
+            if (v === 'off') D.toast({ icon: 'chart', c: '#3a9be8', title: 'Trying Full glass', text: 'If the screen stops or crawls in the next 20 seconds, DiceOS goes back to Smooth by itself.' });
+            show('perf');
+          }, 'perf:g')));
         if (D.sys && !D.sys.info.emulated) {
           // is the graphics chip really drawing? (A Raspberry Pi before DiceOS 2.11 had no drivers for it, so
           // the processor drew everything.) Prism gets what's missing by itself; this says how that's going.
@@ -560,7 +564,29 @@
         // apps on top of Dice: in windows you can move, resize and close (labwc), or one at a time, full screen (cage)
         const win = ((D.sys.settings.screen || {}).windows) !== false;
         pane.appendChild(row('Apps open', 'In windows: Lens, Store apps and games get a window with a title bar, over the Dice desktop; Alt + Tab goes between them. Full screen: one thing at a time, which suits a TV and a remote. Takes effect when the desktop restarts.',
-          seg([[true, 'In windows'], [false, 'Full screen']], win, (v) => D.sys.saveSettings({ screen: Object.assign({}, D.sys.settings.screen, { windows: v }) }), 'disp:win')));
+          seg([[true, 'In windows'], [false, 'Full screen']], win, (v) => D.sys.saveSettings({ screen: Object.assign({}, D.sys.settings.screen, { windows: v }) }).then(() => setTimeout(() => D.sys.get('/api/windows').then(paintWin, () => {}), 300)), 'disp:win')));
+        // which it really is now, and if it isn't windows, why (and what gets them)
+        const winBox = h('<div class="chipbox" aria-live="polite"><span class="b small">Checking…</span></div>');
+        const winRow = row('Windows right now', 'Checking…', winBox);
+        pane.appendChild(winRow);
+        const paintWin = (w) => {
+          if (!winRow.isConnected || !w) return;
+          const say = (t) => { winRow.querySelector('div > span').textContent = t; };
+          const put = (html, onclick) => { winBox.innerHTML = html; const b = winBox.querySelector('button'); if (b && onclick) b.onclick = onclick; };
+          const restart = () => D.sys.power('restart-desktop'); // (it asks first)
+          const said = w.said && w.said.length ? ' What it said: ' + w.said.join(' / ') : '';
+          if (w.busy) { say('Getting labwc. You can keep using DiceOS.'); put('<span class="b small">Getting it…</span>'); setTimeout(() => D.sys.get('/api/windows').then(paintWin, () => {}), 3000); return; }
+          if (w.error) { say(w.error); put('<button class="b small" data-nav data-key="disp:winget">' + D.glyph('restart', 2) + 'Try again</button>', get); return; }
+          say(w.text + said);
+          if (w.why === 'on') put('<span class="b small">' + D.glyph('check', 2) + 'In windows</span>');
+          else if (w.why === 'restart') put('<button class="b small go" data-nav data-key="disp:winrs">' + D.glyph('restart', 2) + 'Restart desktop</button>', restart);
+          else if (w.can_get) put('<button class="b small go" data-nav data-key="disp:winget">' + D.glyph('store', 2) + (w.why === 'old' ? 'Get the newer one' : 'Get it') + '</button>', get);
+          else if (w.why === 'failed') put('<button class="b small" data-nav data-key="disp:winre">' + D.glyph('restart', 2) + 'Try again</button>', () => D.sys.post('/api/windows', { action: 'retry' }).then(restart));
+          else put('<span class="b small">Full screen</span>');
+        };
+        const get = () => { put0(); D.sys.post('/api/windows', { action: 'get' }).then(paintWin, () => {}); };
+        const put0 = () => { winBox.innerHTML = '<span class="b small">Getting it…</span>'; };
+        D.sys.get('/api/windows').then(paintWin, () => { winRow.querySelector('div > span').textContent = 'Couldn\'t ask DiceOS (it may be older than 2.12: Update, in Power and updates).'; winBox.innerHTML = ''; });
         const rs = h('<button class="b small" data-nav data-key="disp:restart">' + D.glyph('restart', 2) + 'Restart desktop</button>');
         rs.onclick = () => D.sys.power('restart-desktop');
         pane.appendChild(row('Restart the desktop', 'Reloads Dice without restarting the computer.', rs));
@@ -675,6 +701,7 @@
     }
     show(cur);
     const offCloud = D.on('cloud', () => { if (cur === 'cloud' && !pane.contains(document.activeElement)) show('cloud'); });
+    const offGlass = D.on('glass', () => { if (cur === 'perf') show('perf'); }); // (Full glass was too much: back to Smooth)
     // Settings is already open and something asks for one of its pages (Deuce, Your week…)
     const offGo = D.on('settings:go', (id) => { if (SECTIONS.some((s) => s[0] === id)) show(id); });
     setTimeout(() => { if (ctx.mode !== 'desk') D.nav.focus(listEl.querySelector('[data-key="set:' + cur + '"]')); }, 30);
@@ -684,7 +711,7 @@
         if (a === 'b' && D.nav.el && pane.contains(D.nav.el)) { D.nav.focus(listEl.querySelector('[data-key="set:' + cur + '"]')); D.S.play('back'); return true; }
         return false;
       },
-      unmount() { cancelAnimationFrame(raf); ro.disconnect(); offCloud(); offGo(); },
+      unmount() { cancelAnimationFrame(raf); ro.disconnect(); offCloud(); offGo(); offGlass(); },
     };
   } });
 

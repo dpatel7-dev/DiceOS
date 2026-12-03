@@ -38,7 +38,7 @@
     // to date once a minute; see D.prefs.spare)
     const lite = document.documentElement.classList.contains('lite'), moving = !lite || (D.prefs && D.prefs.spare(now));
     if (!force && !moving && !still && now - Hero.last > 60000) force = true;
-    if (!force && (still || !moving || (D.busy && D.busy() && lite) || now - Hero.last < 1000 / (D.busy && D.busy() ? 6 : Math.min(30, D.state.fps || 60)) - 2)) return;
+    if (!force && (still || !moving || (D.busy && D.busy() && lite) || now - Hero.last < 1000 / (D.busy && D.busy() ? 6 : D.prefs.worldRate(D.state.fps)) - 2)) return;
     Hero.last = now;
     Hero.world.draw(hg, now / 1000, still);
   };

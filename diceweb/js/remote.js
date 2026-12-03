@@ -292,6 +292,13 @@
         .then((ok) => { if (ok) { if (D.saveSession) D.saveSession(); D.save(true); D.sys.post('/api/power', { action: 'reboot' }); } });
       return;
     }
+    // Prism got labwc (apps in windows): restarting the desktop puts it to work (not the whole computer)
+    if (ev.restart === 'windows') {
+      D.ask({ title: 'Windows are ready', text: 'DiceOS got labwc, so apps can open in windows you can move, resize and close. Restart the desktop to start using them? Apps that are open now close.',
+        buttons: [{ label: 'Restart the desktop', value: true, go: true }, { label: 'Later', value: false }] })
+        .then((ok) => { if (ok) { if (D.saveSession) D.saveSession(); D.save(true); D.sys.post('/api/power', { action: 'restart-desktop' }); } });
+      return;
+    }
     // Super + Esc, or Home on the remote, with a website's window on top: that window closes
     if (ev.closepop) { if (D.sys && D.sys.closePopup) D.sys.closePopup(); return; }
     if (ev.a === 'home' && D.sys && D.sys.hasPopup) {

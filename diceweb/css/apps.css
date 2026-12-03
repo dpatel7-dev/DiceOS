@@ -1127,7 +1127,8 @@ html[data-input="pad"] .dca-file, html[data-input="remote"] .dca-file { width: 2
 .dg .b { --b: rgba(255, 255, 255, .12); color: #fff; }
 .dg .b.go { background: linear-gradient(135deg, #9b6bff, #6a3cf0); color: #fff; }
 .dg-tv .dg-game { width: 200px; }
-.dg-optional, .dg-cpc { margin-top: 14px; }
+.dg-optional, .dg-cpc, .dg-mc { margin-top: 14px; }
+.dg-mc p b { color: var(--ink, inherit); }
 /* Dice Cloud: Recent, Starred, Deleted */
 .dca-tabs { margin: 0 0 14px; }
 .dca-tabs .dca-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 4px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 10%, transparent); font-size: .78rem; }

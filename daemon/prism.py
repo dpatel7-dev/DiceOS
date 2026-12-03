@@ -1148,10 +1148,12 @@ def gpu_args(settings_path):
     return ['--ignore-gpu-blocklist', '--enable-gpu-rasterization']
 
 
-def lens_prefs(profile, downloads, owner=None):
+def lens_prefs(profile, downloads, owner=None, windowed=False):
     """Lens's own settings, before it starts: its own frame (tabs in the title bar, with a close
     button), and downloads straight into Downloads. Only what isn't set already. owner: (uid, gid)
-    for what it makes, since Prism runs as root and Lens as the person."""
+    for what it makes, since Prism runs as root and Lens as the person. windowed: the first time Lens
+    opens with apps in windows, it forgets the size it had full screen (one at a time, before 2.11), so
+    it opens as a window rather than filling the screen; after that, it keeps whatever size you give it."""
     path = os.path.join(profile, 'Default', 'Preferences')
     try:
         with open(path) as f:
@@ -1169,6 +1171,18 @@ def lens_prefs(profile, downloads, owner=None):
         if isinstance(sec, dict) and b not in sec:
             sec[b] = v
             changed = True
+    stamp = os.path.join(profile, '.dice-windowed')
+    if windowed and not os.path.exists(stamp):
+        br = prefs.get('browser')
+        if isinstance(br, dict) and br.pop('window_placement', None) is not None:
+            changed = True
+        os.makedirs(profile, exist_ok=True)
+        open(stamp, 'w').close()
+        if owner:
+            try:
+                os.chown(stamp, *owner)
+            except OSError:
+                pass
     if changed:
         made = [d for d in (os.path.dirname(profile), profile, os.path.dirname(path)) if not os.path.isdir(d)]
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1295,6 +1309,30 @@ def missing_packages(names, run_=None):
     return out
 
 
+def apt_install(want, log='/var/log/dice-packages.log'):
+    """Install (or bring up to date) these packages, quietly, into the log. '' if it worked, otherwise
+    what went wrong, in a sentence."""
+    cmd = ['nice', '-n', '10', 'apt-get', 'install', '-y', '--no-install-recommends', '-o', 'DPkg::Lock::Timeout=600'] + list(want)
+    env = dict(os.environ, DEBIAN_FRONTEND='noninteractive')
+    try:
+        with open(log, 'a') as f:
+            f.write('%s: getting %s\n' % (time.strftime('%Y-%m-%d %H:%M'), ' '.join(want)))
+            f.flush()
+            # (a computer switched off in the middle of installing something has to finish that first,
+            # or nothing else installs: "dpkg was interrupted")
+            subprocess.call(['dpkg', '--configure', '-a'], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=1800)
+            code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=3600)
+            if code != 0:  # (its list of packages may be old)
+                subprocess.call(['apt-get', 'update', '-o', 'DPkg::Lock::Timeout=600'], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=1200)
+                code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=3600)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 'Couldn\'t get %s: %s.' % (', '.join(want), e)
+    if code == 0:
+        return ''
+    said = [l.strip() for l in read(log)[-6000:].splitlines() if re.match(r'^(E|Err):', l.strip())]
+    return 'Couldn\'t get %s%s.' % (', '.join(want), (': ' + said[-1][:200]) if said else ' (is the computer online?)')
+
+
 class Graphics:
     """Gets the graphics chip drawing: its drivers, and the right to use it. In the background,
     once the computer is online; then the next start (or Restart) uses them."""
@@ -1351,22 +1389,10 @@ class Graphics:
                 got.append('the right to use the graphics chip')
             want = missing_packages(GRAPHICS_PKGS + SESSION_PKGS)
             if want:
-                cmd = ['nice', '-n', '10', 'apt-get', 'install', '-y', '--no-install-recommends', '-o', 'DPkg::Lock::Timeout=600'] + want
-                env = dict(os.environ, DEBIAN_FRONTEND='noninteractive')
-                with open(self.log, 'a') as f:
-                    f.write('%s: getting %s\n' % (time.strftime('%Y-%m-%d %H:%M'), ' '.join(want)))
-                    f.flush()
-                    # (a computer switched off in the middle of installing something has to finish that first,
-                    # or nothing else installs: "dpkg was interrupted")
-                    subprocess.call(['dpkg', '--configure', '-a'], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=1800)
-                    code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=3600)
-                    if code != 0:  # (its list of packages may be old)
-                        subprocess.call(['apt-get', 'update', '-o', 'DPkg::Lock::Timeout=600'], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=1200)
-                        code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=3600)
-                if code != 0:
-                    said = [l.strip() for l in read(self.log)[-6000:].splitlines() if re.match(r'^(E|Err):', l.strip())]
+                err = apt_install(want, self.log)
+                if err:
                     with self.lock:
-                        self.state['error'] = 'Couldn\'t get %s%s. It tries again in 10 minutes.' % (', '.join(want), (': ' + said[-1][:200]) if said else ' (is the computer online?)')
+                        self.state['error'] = err + ' It tries again in 10 minutes.'
                     return
                 got += want
             with self.lock:
@@ -1401,6 +1427,153 @@ class Graphics:
                     pass
                 time.sleep(600)
         threading.Thread(target=loop, daemon=True).start()
+
+
+# ---------------------------------------------------------------------------
+# Windows for apps (labwc). bin/dice-compositor starts labwc when it's installed, new enough (older
+# ones can't keep the desktop underneath the windows), "Apps open" is "In windows", and it hasn't
+# stopped straight away twice since the computer started; otherwise cage: one thing at a time, full
+# screen. This says which, and why, in plain words, and gets labwc when that's what's missing.
+LABWC_MIN = (0, 7, 2)
+
+
+def version_tuple(s):
+    m = re.search(r'(\d+)\.(\d+)(?:\.(\d+))?', s or '')
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def screen_now(proc='/proc'):
+    """The compositor really running the screen: 'labwc', 'cage', or None."""
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return None
+    for d in names:
+        if d.isdigit():
+            c = read(os.path.join(proc, d, 'comm')).strip()
+            if c in ('labwc', 'cage'):
+                return c
+    return None
+
+
+def labwc_tries(home, boot=None):
+    """How many times labwc stopped straight away since the computer started (bin/dice-compositor's count)."""
+    boot = boot or read('/proc/sys/kernel/random/boot_id').strip()
+    parts = read(os.path.join(home, '.config', 'dice', 'labwc-tries')).split()
+    return int(parts[1]) if len(parts) >= 2 and parts[0] == boot and parts[1].isdigit() else 0
+
+
+def labwc_said(user, run_=None):
+    """The last few things labwc (or dice-compositor) said when it stopped, from this start's journal."""
+    run_ = run_ or run
+    code, out = run_(['journalctl', '-b', '--no-pager', '-o', 'cat', '-n', '600', '-u', 'dice-session@%s.service' % user], timeout=15)
+    if code != 0:
+        return []
+    keep = [l.strip() for l in out.splitlines()
+            if re.search(r'labwc|dice-compositor|\[ERROR\]|wlr_|backend|seat|xwayland', l, re.I) and not re.search(r'chrom', l, re.I)]
+    return [l[:220] for l in keep[-3:]]
+
+
+def windows_status(settings_path=None, user=None, run_=None, proc='/proc', home=None, boot=None):
+    """Are apps opening in windows? {'ok', 'why', 'text', 'now', 'labwc', 'can_get', ...}"""
+    run_ = run_ or run
+    user = user or desktop_user()
+    if home is None:
+        try:
+            home = pwd.getpwnam(user).pw_dir
+        except KeyError:
+            home = ''
+    scr = load_settings(settings_path).get('screen') if settings_path else None
+    off = isinstance(scr, dict) and scr.get('windows') is False
+    now = screen_now(proc) or compositor(user)
+    code, out = run_(['labwc', '--version'], timeout=5)
+    have = version_tuple(out) if code == 0 else None
+    code, out = run_(['apt-cache', 'policy', 'labwc'], timeout=20)
+    m = re.search(r'Candidate:\s*(\S+)', out) if code == 0 else None
+    cand = version_tuple(m.group(1)) if m and m.group(1) != '(none)' else None
+    tries = labwc_tries(home, boot)
+    v = lambda t: '.'.join(str(x) for x in t) if t else ''
+    st = {'now': now, 'labwc': v(have), 'available': v(cand), 'off': off, 'tries': tries, 'said': [],
+          'can_get': bool(cand and cand >= LABWC_MIN and (not have or cand > have))}
+    need = v(LABWC_MIN)
+    if now == 'labwc':
+        st.update(ok=True, why='on', text='Apps open in windows (labwc %s).' % v(have) if have else 'Apps open in windows.')
+    elif off:
+        st.update(ok=False, why='off', text='Apps open full screen, because "Apps open" is set to Full screen.')
+    elif not have:
+        st.update(ok=False, why='missing', text='labwc, which gives apps their windows, isn\'t installed yet.'
+                  + ('' if st['can_get'] else ' This computer\'s software sources don\'t have a new enough one (%s or newer: Raspberry Pi OS and Debian 13 have it).' % need))
+    elif have < LABWC_MIN:
+        st.update(ok=False, why='old', text='This computer has labwc %s, and windows need %s or newer.' % (v(have), need)
+                  + (' A newer one (%s) is ready to get.' % v(cand) if st['can_get'] else ' Its software sources don\'t have a newer one (Raspberry Pi OS and Debian 13 do).'))
+    elif tries >= 2:
+        st.update(ok=False, why='failed', said=labwc_said(user, run_),
+                  text='labwc stopped straight away twice when the desktop started, so DiceOS went back to full screen until the computer restarts.')
+    else:
+        st.update(ok=False, why='restart', text='labwc %s is ready. Restart the desktop and apps open in windows.' % v(have))
+    return st
+
+
+class Windows:
+    """Gets labwc (apps in windows) when it's missing or too old, then asks to restart the desktop."""
+    def __init__(self, push, log='/var/log/dice-packages.log', settings_path=None):
+        self.push = push
+        self.log = log
+        self.settings_path = settings_path
+        self.state = {'busy': False, 'error': ''}
+        self.lock = threading.Lock()
+
+    def status(self):
+        st = windows_status(self.settings_path)
+        with self.lock:
+            st.update(self.state)
+        return st
+
+    def act(self, action, wait=False):
+        if action == 'retry':  # forget labwc's failed tries, so the next desktop start tries it again
+            user = desktop_user()
+            try:
+                os.remove(os.path.join(pwd.getpwnam(user).pw_dir, '.config', 'dice', 'labwc-tries'))
+            except (OSError, KeyError):
+                pass
+            return dict(self.status(), ok=True)
+        if action != 'get':
+            return {'ok': False, 'error': 'Unknown action'}
+        with self.lock:
+            if self.state['busy']:
+                return self.status()
+            self.state.update(busy=True, error='')
+        t = threading.Thread(target=self._get, daemon=True)
+        t.start()
+        if wait:
+            t.join()
+        return self.status()
+
+    def _get(self):
+        try:
+            err = apt_install(['labwc', 'xwayland'], self.log)
+            with self.lock:
+                self.state['error'] = err
+            if not err:
+                self.act('retry')
+                self.push({'restart': 'windows'})
+        finally:
+            with self.lock:
+                self.state['busy'] = False
+
+
+# Store apps that need a hand on a Raspberry Pi. Prism Launcher: by itself the Pi's graphics chip offers
+# OpenGL 3.1, and Minecraft since 1.17 asks for 3.2 (Sodium for 3.3), so it would stop as it starts.
+# These let it start, on the chip. (An instance's own Settings, Environment variables, can change them.)
+PI_APP_ENV = {'org.prismlauncher.PrismLauncher': {'MESA_GL_VERSION_OVERRIDE': '3.3', 'MESA_GLSL_VERSION_OVERRIDE': '330'}}
+
+
+def app_env_args(app_id, machine=None):
+    """flatpak run's --env= arguments for this app on this computer (none, except on a Raspberry Pi)."""
+    machine = model() if machine is None else machine
+    if 'Raspberry Pi' not in machine:
+        return []
+    return ['--env=%s=%s' % kv for kv in sorted(PI_APP_ENV.get(app_id, {}).items())]
 
 
 CHROMIUM_KINDS = ('lens', 'web', 'tvapp')  # Lens, a web app's window, a TV app
@@ -1696,7 +1869,7 @@ class Apps:
         app = next((a for a in self.installed() if a['id'] == app_id), None)
         if not app:
             return {'ok': False, 'error': 'That app isn\'t installed.'}
-        return self.launch(['flatpak', 'run', app_id], app['name'], 'app', app_id, watch=2.5)
+        return self.launch(['flatpak', 'run'] + app_env_args(app_id) + [app_id], app['name'], 'app', app_id, watch=2.5)
 
     def front(self):
         with self.lock:
@@ -1940,6 +2113,7 @@ class System:
         self.monitors = Monitors()
         self.apps = Apps(self.remote.push)
         self.graphics = Graphics(self.remote.push, settings_path=settings_path)
+        self.windows = Windows(self.remote.push, settings_path=settings_path)
         self.remote.intercept = lambda ev: ev.get('a') in ('home', 'menu') and self.apps.close_front()  # a TV remote's Home is CEC's "root menu"
         self.power_keys = PowerKeys(self.remote.push, home=self.apps.close_front, front=self.apps.front,
                                     voice_key=lambda: load_settings(self.settings_path).get('voice_key'))
@@ -2188,7 +2362,7 @@ class System:
             return self.apps.launch(args + [url or 'http://127.0.0.1:7070/?lens=1'], 'Lens', 'lens-tab', 'lens', track=False)
         if owner:
             try:
-                lens_prefs(profile, os.path.join(home, 'Downloads'), owner)
+                lens_prefs(profile, os.path.join(home, 'Downloads'), owner, windowed=self.windowed())
             except OSError:
                 pass
         # your tabs from last time, and this one
@@ -4007,6 +4181,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.status())
         if path == '/api/gpu':  # is the graphics chip drawing (and its drivers coming, if not)
             return self.send(200, sysm.graphics.status())
+        if path == '/api/windows':  # are apps opening in windows (and why not, if not)
+            return self.send(200, sysm.windows.status())
         if path == '/api/wifi':
             return self.send(200, sysm.wifi_list())
         if path == '/api/settings':
@@ -4147,6 +4323,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.open_url(b.get('url'), bool(b.get('app')), str(b.get('name') or '') or None, bool(b.get('full'))))
         if path == '/api/gpu':  # get the graphics chip's drivers now
             return self.send(200, sysm.graphics.fix())
+        if path == '/api/windows':  # get labwc (apps in windows), or try it again after it stopped
+            return self.send(200, sysm.windows.act(str(b.get('action') or '')))
         if path == '/api/lens':  # Lens, the web browser (at an address, if one's given)
             return self.send(200, sysm.lens(str(b['url']) if b.get('url') else None))
         if path == '/api/apps':

@@ -1,8 +1,10 @@
 // DiceGaming: big games on any computer, with no gaming PC. On the desktop (games are a
 // computer thing; the TV has TV).
 //
-//   Cloud gaming:    Xbox Cloud Gaming, GeForce NOW and Amazon Luna run the games on their
-//                    computers and stream them here (each needs its own account, some a subscription).
+//   Cloud gaming:    Xbox Cloud Gaming, GeForce NOW, Boosteroid and Amazon Luna run the games on
+//                    their computers and stream them here (each needs its own account, some a
+//                    subscription). Shadow PC is a whole Windows PC in the cloud: any game, with mods,
+//                    so it's the one for Minecraft: Java Edition (which the others don't have).
 //   Dice Cloud PC:   your own computer in the cloud (js/apps/cloudpc.js), streamed the same way.
 //   A gaming PC:     if you happen to have one: it runs Sunshine (free), DiceOS runs Moonlight
 //                    (free, from the Store), and the game streams over your home network.
@@ -13,8 +15,11 @@
   const CLOUD = [
     { id: 'xbox', name: 'Xbox Cloud Gaming', url: 'https://www.xbox.com/play', c: '#107c10', mono: 'XB', about: 'Xbox games from Game Pass, with a controller' },
     { id: 'gfn', name: 'GeForce NOW', url: 'https://play.geforcenow.com/', c: '#5e9e10', mono: 'GN', about: 'Your own Steam and Epic games, on NVIDIA\'s computers' },
+    { id: 'shadow', name: 'Shadow PC', url: 'https://pc.shadow.tech/', c: '#4f6bed', mono: 'SH', about: 'A whole Windows PC in the cloud: any game, mods and all' },
+    { id: 'boost', name: 'Boosteroid', url: 'https://boosteroid.com/', c: '#e0753a', mono: 'BO', about: 'Your own Steam, Epic and GOG games' },
     { id: 'luna', name: 'Amazon Luna', url: 'https://luna.amazon.com/', c: '#6c3ce0', mono: 'LU', about: 'Games from Luna\'s channels, and Prime Gaming' },
   ];
+  const PRISM_LAUNCHER = 'org.prismlauncher.PrismLauncher';
   const QUALITY = [['720p', '720p'], ['1080p', '1080p'], ['1440p', '1440p'], ['4k', '4K']];
   const FPS = [[30, '30'], [60, '60'], [120, '120']];
   const PAL = ['#ff707a', '#f5a623', '#3fb6a8', '#4b9bec', '#7c6cf0', '#d27adf', '#ef6a8a', '#e0753a'];
@@ -64,6 +69,23 @@
     const keep = (f) => { const k = D.nav.el && root.contains(D.nav.el) && D.nav.el.dataset.key; f(); const el = k && root.querySelector('[data-key="' + CSS.escape(k) + '"]'); if (el) D.nav.focus(el, { scroll: false }); else if (tv && !root.contains(D.nav.el)) { const f2 = root.querySelector('[data-nav]'); if (f2) D.nav.focus(f2); } };
     const seg = (key, list, cur) => '<div class="seg" role="group">' + list.map(([v, n]) => '<button data-nav data-key="dg:' + key + ':' + v + '" aria-pressed="' + (String(v) === String(cur)) + '">' + esc(n) + '</button>').join('') + '</div>';
 
+    // Minecraft: Java Edition, with mods. The cloud services with a catalogue don't have it; Shadow PC is a
+    // whole Windows PC, so Prism Launcher and your instances go on it as they are. On this computer it's
+    // Prism Launcher from the Store: fine on a PC, and on a Raspberry Pi 5 playable with care.
+    function minecraft() {
+      const pi = /Raspberry Pi/i.test((D.sys && D.sys.status && D.sys.status.model) || '');
+      const have = !!(status && (status.installed || []).some((a) => a.id === PRISM_LAUNCHER));
+      const job = status && (status.jobs || []).find((j) => j.key === PRISM_LAUNCHER);
+      const here = !os ? '' : job && job.state === 'working' ? '<small class="muted">Installing Prism Launcher… ' + job.pct + '%</small>'
+        : '<button class="b small" data-nav data-key="dg:mc:' + (have ? 'open' : 'get') + '">' + D.glyph(have ? 'pad' : 'store', 2) + (have ? 'Open Prism Launcher' : 'Get Prism Launcher') + '</button>';
+      return '<div class="dg-card glass dg-mc"><b>Minecraft: Java Edition, with your mods</b>' +
+        '<p><b>Smooth, full graphics: Shadow PC.</b> It\'s a Windows computer of your own in the cloud, so you install Prism Launcher on it, sign in with your Microsoft account, and your instances and mods work as they do anywhere. The other services here don\'t have Minecraft: Java Edition.</p>' +
+        '<p><b>On this computer: Prism Launcher.</b> ' + (pi
+          ? 'On a Raspberry Pi 5 with 8 GB it plays, slowly: DiceOS sets it up for the Pi\'s graphics chip. Pick Minecraft 1.20 or 1.21 with Sodium, a render distance of 6 to 8, and 2 to 3 GB of memory for the instance. A Raspberry Pi 4 manages 1.16.5 and older.'
+          : 'From the Store. A computer with a graphics card plays it well.') + '</p>' +
+        '<div class="dca-btns"><button class="b small go" data-nav data-key="dg:mcshadow">' + D.glyph('cloud', 2) + 'Open Shadow PC</button>' + here + '</div></div>';
+    }
+
     function paint() {
       if (!alive) return;
       const g = G(), jobs = Object.fromEntries(((status && status.jobs) || []).map((j) => [j.key, j]));
@@ -111,7 +133,8 @@
         // ---- cloud gaming ----
         out += '<section class="dg-sec"><div class="dg-h2"><h2>Play in the cloud</h2></div><p class="muted dg-sub">Each opens in its own window and needs your own account there (some need a subscription).' + (os ? ' Home on the remote comes back.' : '') + '</p><div class="dg-clouds" data-row>' +
           CLOUD.map((s) => '<button class="dg-cloud" data-nav data-key="dg:cloud:' + s.id + '" data-a="Open" style="--gc:' + s.c + '"><span class="dg-cico"><b>' + s.mono + '</b></span><span class="dg-cn">' + esc(s.name) + '</span><small>' + esc(s.about) + '</small></button>').join('') + '</div>' +
-          (D.app('cloudpc') ? '<div class="dg-card glass dg-cpc"><b>Or your own Dice Cloud PC</b><p>A whole computer in the cloud that\'s yours: rent one with a graphics card by the hour, put DiceOS\'s Cloud PC kit on it, and its games and desktop stream here. It\'s your Dice Cloud storage too.</p><button class="b small go" data-nav data-key="dg:cpc">' + D.glyph('cloud', 2) + 'Open Dice Cloud PC</button></div>' : '') + '</section>';
+          minecraft() +
+                    (D.app('cloudpc') ? '<div class="dg-card glass dg-cpc"><b>Or your own Dice Cloud PC</b><p>A whole computer in the cloud that\'s yours: rent one with a graphics card by the hour, put DiceOS\'s Cloud PC kit on it, and its games and desktop stream here. It\'s your Dice Cloud storage too.</p><button class="b small go" data-nav data-key="dg:cpc">' + D.glyph('cloud', 2) + 'Open Dice Cloud PC</button></div>' : '') + '</section>';
         out += pcPart;
         // ---- how to set up the PC ----
         if (g.hosts.length || showPc) out += '<section class="dg-sec"><div class="dg-h2"><h2>Setting up a gaming PC</h2></div><ol class="dg-steps">' +
@@ -144,6 +167,9 @@
       on('[data-key="dg:addhost"]', addHost);
       on('[data-key="dg:showpc"]', () => { showPc = true; paint(); });
       on('[data-key="dg:cpc"]', () => D.launch('cloudpc'));
+      on('[data-key="dg:mcshadow"]', () => openCloud(CLOUD.find((x) => x.id === 'shadow')));
+      on('[data-key="dg:mc:open"]', () => { D.toast({ icon: 'pad', c: '#7c4dff', title: 'Opening Prism Launcher', text: 'Alt + F4 or its close button comes back to Dice.' }); D.sys.post('/api/apps', { action: 'open', id: PRISM_LAUNCHER }).then((r) => { if (!r || !r.ok) D.toast({ icon: 'pad', c: '#ff4d5e', title: 'Couldn\'t open Prism Launcher', text: (r && r.error) || '' }); }); });
+      on('[data-key="dg:mc:get"]', () => D.sys.post('/api/apps', status && status.flathub ? { action: 'install', id: PRISM_LAUNCHER } : { action: 'setup' }).then(refresh));
       on('[data-key^="dg:retry:"]', (host) => { hostInfo[host] = { busy: true }; paint(); look(host).then(paint); });
       on('[data-key^="dg:pair:"]', pair);
       on('[data-key^="dg:play:"]', (v) => { const i = v.indexOf('|'); D.gaming.play(v.slice(0, i), v.slice(i + 1)); });

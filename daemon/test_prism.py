@@ -1023,6 +1023,69 @@ class GraphicsTest(unittest.TestCase):
         p(12, 'chromium', '7f00 r-xp /usr/lib/aarch64-linux-gnu/libgallium-25.0.so\n', ['chromium', '--type=gpu-process', '--user-data-dir=%s/.config/dice/browser' % home])  # (Lens: not the desktop)
         self.assertEqual(prism.drawing_now(home, proc), {'screen': 'chip', 'desktop': 'processor'})
 
+    def windows(self, screen=None, labwc='labwc 0.8.1 (+xwayland +nls +rsvg)', candidate='0.8.1-1+rpt1', tries=None, windows=None, journal=''):
+        home, proc, d = tempfile.mkdtemp(), tempfile.mkdtemp(), tempfile.mkdtemp()
+        if screen:
+            os.makedirs(os.path.join(proc, '50'))
+            with open(os.path.join(proc, '50', 'comm'), 'w') as f:
+                f.write(screen + '\n')
+        if tries is not None:
+            os.makedirs(os.path.join(home, '.config', 'dice'))
+            with open(os.path.join(home, '.config', 'dice', 'labwc-tries'), 'w') as f:
+                f.write('boot1 %d\n' % tries)
+        settings = os.path.join(d, 'settings.json')
+        with open(settings, 'w') as f:
+            json.dump({'screen': {'windows': windows}} if windows is not None else {}, f)
+        def fake(cmd, **kw):
+            if cmd[0] == 'labwc':
+                return (0, labwc) if labwc else (127, 'labwc is not installed')
+            if cmd[0] == 'apt-cache':
+                return 0, 'labwc:\n  Installed: (none)\n  Candidate: %s\n' % (candidate or '(none)')
+            if cmd[0] == 'journalctl':
+                return 0, journal
+            return 1, ''
+        return prism.windows_status(settings, user='pi', run_=fake, proc=proc, home=home, boot='boot1')
+
+    def test_says_why_apps_are_not_in_windows(self):
+        self.assertEqual(self.windows(screen='labwc')['why'], 'on')
+        self.assertEqual(self.windows(screen='cage', windows=False)['why'], 'off')
+        st = self.windows(screen='cage', labwc='', candidate='0.8.1-1+rpt1')       # not installed: it can be got
+        self.assertEqual((st['why'], st['can_get']), ('missing', True))
+        st = self.windows(screen='cage', labwc='', candidate='')                    # nowhere to get it from
+        self.assertEqual((st['why'], st['can_get']), ('missing', False))
+        self.assertIn('Debian 13', st['text'])
+        st = self.windows(screen='cage', labwc='labwc 0.6.1', candidate='0.6.1-1')  # Debian 12's: too old
+        self.assertEqual((st['why'], st['can_get'], st['labwc']), ('old', False, '0.6.1'))
+        st = self.windows(screen='cage', labwc='labwc 0.6.1', candidate='0.8.1-1+rpt1')
+        self.assertEqual((st['why'], st['can_get']), ('old', True))
+        self.assertEqual(self.windows(screen='cage')['why'], 'restart')             # ready: the desktop hasn't restarted since
+        st = self.windows(screen='cage', tries=2, journal='Chromium noise\n00:00:01 [ERROR] [backend/drm] no outputs\ndice-compositor: labwc stopped straight away (1); try 2\n')
+        self.assertEqual(st['why'], 'failed')
+        self.assertEqual(st['said'], ['00:00:01 [ERROR] [backend/drm] no outputs', 'dice-compositor: labwc stopped straight away (1); try 2'])
+        self.assertEqual(self.windows(screen='cage', tries=1)['why'], 'restart')    # (one stop: it tries again by itself)
+
+    def test_gets_labwc_then_asks_to_restart_the_desktop(self):
+        pushed, calls = [], []
+        w = prism.Windows(pushed.append, log=os.path.join(tempfile.mkdtemp(), 'packages.log'))
+        real = (prism.subprocess.call, prism.windows_status, prism.desktop_user)
+        prism.subprocess.call = lambda cmd, **kw: (calls.append(cmd), 0)[1]
+        prism.windows_status = lambda *a, **kw: {'why': 'missing'}
+        prism.desktop_user = lambda: 'nobody-here'
+        try:
+            w.act('get', wait=True)
+        finally:
+            prism.subprocess.call, prism.windows_status, prism.desktop_user = real
+        self.assertEqual([c for c in calls if 'apt-get' in c][0][-2:], ['labwc', 'xwayland'])
+        self.assertEqual(pushed, [{'restart': 'windows'}])
+        self.assertEqual(w.state['error'], '')
+        self.assertFalse(w.act('nonsense')['ok'])
+
+    def test_minecraft_starts_on_a_pi(self):
+        self.assertEqual(prism.app_env_args('org.prismlauncher.PrismLauncher', 'Raspberry Pi 5 Model B Rev 1.0'),
+                         ['--env=MESA_GLSL_VERSION_OVERRIDE=330', '--env=MESA_GL_VERSION_OVERRIDE=3.3'])
+        self.assertEqual(prism.app_env_args('org.prismlauncher.PrismLauncher', 'Framework Laptop 13'), [])   # a PC's chip has it
+        self.assertEqual(prism.app_env_args('net.supertuxkart.SuperTuxKart', 'Raspberry Pi 5 Model B Rev 1.0'), [])
+
     def test_setup_and_updates_bring_them_to_a_pi_too(self):
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
         install, update = prism.read(os.path.join(root, 'install.sh')), prism.read(os.path.join(root, 'bin', 'dice-update'))
@@ -1109,6 +1172,19 @@ class LensTest(unittest.TestCase):
         self.assertFalse(prism.lens_prefs(profile, os.path.join(d, 'Downloads')))
         with open(os.path.join(profile, 'Default', 'Preferences')) as f:
             self.assertFalse(json.load(f)['browser']['custom_chrome_frame'])
+        # full screen before (cage): the first time with windows, it forgets that size; then keeps yours
+        prefs['browser']['window_placement'] = {'maximized': True, 'left': 0, 'top': 0, 'right': 1920, 'bottom': 1080}
+        with open(os.path.join(profile, 'Default', 'Preferences'), 'w') as f:
+            json.dump(prefs, f)
+        self.assertFalse(prism.lens_prefs(profile, os.path.join(d, 'Downloads')))           # (not in windows: left alone)
+        self.assertTrue(prism.lens_prefs(profile, os.path.join(d, 'Downloads'), windowed=True))
+        with open(os.path.join(profile, 'Default', 'Preferences')) as f:
+            prefs = json.load(f)
+        self.assertNotIn('window_placement', prefs['browser'])
+        prefs['browser']['window_placement'] = {'maximized': False, 'left': 100, 'top': 80, 'right': 1300, 'bottom': 900}
+        with open(os.path.join(profile, 'Default', 'Preferences'), 'w') as f:
+            json.dump(prefs, f)
+        self.assertFalse(prism.lens_prefs(profile, os.path.join(d, 'Downloads'), windowed=True))
 
     def test_holding_esc_goes_back_to_dice(self):
         ev = lambda code, value: struct.pack('llHHi', 0, 0, 1, code, value)  # noqa: E731

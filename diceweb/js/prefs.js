@@ -170,24 +170,77 @@
     return !!D.state.smoothAuto || (!!D.sys && !D.sys.info.emulated && /aarch64|arm/i.test(navigator.userAgent + ' ' + (navigator.platform || '')));
   };
   // Has the computer got frames to spare? (How long each frame takes, smoothed. It starts the world moving
-  // after 3 seconds at 50 frames a second or better, and stops it below 30; after a stop it waits a minute,
-  // then two, then four, before trying again, so it never flickers between the two.)
-  const pace = { ms: 0, at: 0, good: 0, on: false, wait: 60000, until: 0 };
+  // after 3 seconds at 38 frames a second or better, and stops it if the screen drops under 24 for a few
+  // seconds; after a stop it waits a minute, then two, then four, before trying again, so it never flickers
+  // between the two. Before 2.12 it wanted 50, so a Raspberry Pi at 45 kept a still picture.)
+  const pace = { ms: 0, at: 0, good: 0, bad: 0, on: false, wait: 60000, until: 0 };
   P.spare = function (now) {
     const dt = pace.at ? now - pace.at : 16;
+    if (dt <= 0) return pace.on; // (asked twice in one frame: the desktop and the home screen)
     pace.at = now;
-    if (dt > 0 && dt < 500) pace.ms = pace.ms ? pace.ms * 0.94 + dt * 0.06 : dt;
+    if (dt < 500) pace.ms = pace.ms ? pace.ms * 0.94 + dt * 0.06 : dt;
     if (pace.on) {
-      if (pace.ms > 33) { pace.on = false; pace.until = now + pace.wait; pace.wait = Math.min(pace.wait * 2, 16 * 60000); }
-    } else if (now >= pace.until && pace.ms && pace.ms < 20) {
+      if (pace.ms > 42) {
+        if (!pace.bad) pace.bad = now;
+        if (now - pace.bad > 2500) { pace.on = false; pace.bad = 0; pace.until = now + pace.wait; pace.wait = Math.min(pace.wait * 2, 16 * 60000); }
+      } else pace.bad = 0;
+    } else if (now >= pace.until && pace.ms && pace.ms < 26) {
       if (!pace.good) pace.good = now;
       if (now - pace.good > 3000) { pace.on = true; pace.good = 0; }
     } else pace.good = 0;
     return pace.on;
   };
+  // how fast the world moves when it does: 30 times a second with plenty to spare, 20 on a computer
+  // that's only just keeping up (a Raspberry Pi), so the rest of the screen keeps its speed
+  P.worldRate = (fps) => Math.min(fps || 60, !document.documentElement.classList.contains('lite') || (pace.ms && pace.ms < 20) ? 30 : 20);
+
+  // Full glass on a computer whose graphics can't keep up can stop the screen altogether. So choosing it
+  // is a try: if the screen stops (no frame for 3 seconds), or crawls (under 10 frames a second over 8
+  // seconds) in its first 20 seconds, or DiceOS starts again in the middle of it, it goes back to Auto and
+  // says so. After 20 good seconds it stays.
+  const trial = { on: false, from: 0, last: 0, n: 0, sum: 0, dog: 0 };
+  const back = (why) => {
+    stopTrial();
+    D.set('smooth', 'auto');
+    D.set('smoothAuto', true); // (so Auto means Smooth here from now on)
+    D.set('glassTry', 0);
+    P.live();
+    D.toast({ icon: 'chart', c: '#f5a623', title: 'Back to Smooth', text: why + ' Settings, Performance has Full glass if you want to try it again.' });
+    D.emit('glass');
+  };
+  function stopTrial() { trial.on = false; clearInterval(trial.dog); trial.dog = 0; }
+  function startTrial() {
+    stopTrial();
+    Object.assign(trial, { on: true, from: performance.now(), last: performance.now(), n: 0, sum: 0 });
+    // (frames come from the screen; this from a timer, so it notices when they stop coming)
+    trial.dog = setInterval(() => {
+      if (!trial.on || document.hidden) { trial.last = performance.now(); return; }
+      if (performance.now() - trial.last > 3000) back('Full glass stopped the screen on this computer.');
+    }, 1000);
+  }
+  P.glass = function (v) {
+    D.set('smooth', v);
+    if (v !== 'auto') D.set('smoothAuto', false);
+    if (v === 'off') { D.set('glassTry', Date.now()); startTrial(); } else { D.set('glassTry', 0); stopTrial(); }
+    P.live();
+  };
+  P.trialFrame = function (dt, now) {
+    if (!trial.on) return;
+    trial.last = now;
+    const t = now - trial.from;
+    if (t > 1500 && dt > 0 && dt < 3000) { trial.n++; trial.sum += dt; } // (after the switch itself settles)
+    if (t > 9500 && trial.n && 1000 / (trial.sum / trial.n) < 10) return back('Full glass was too much for this computer\'s graphics: under 10 frames a second.');
+    if (t > 20000) { stopTrial(); D.set('glassTry', 0); }
+  };
+  // started again in the middle of a try: it's what stopped it
+  if (D.state.glassTry && D.state.smooth === 'off') {
+    if (Date.now() - D.state.glassTry < 10 * 60000) setTimeout(() => back('DiceOS started again while trying Full glass.'), 1500);
+    else D.set('glassTry', 0);
+  }
   // (Auto, measured: a few seconds on the desktop under 35 frames a second turns it on, once)
   let slow = { since: 0, n: 0, sum: 0 };
   P.watchFrames = function (dt, now) {
+    P.trialFrame(dt, now);
     if (P.smooth() || (D.state.smooth || 'auto') !== 'auto' || document.hidden || !(D.desk && D.desk.on)) { slow.since = 0; return; }
     if (!slow.since) { slow = { since: now, n: 0, sum: 0 }; return; }
     if (now - slow.since < 4000) return; // (let opening things settle)

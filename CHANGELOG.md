@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.12.0
+
+- **Why apps aren't in windows, in plain words.** Prism checks what's running the screen (labwc or cage), which labwc is installed and which apt could get, and whether labwc stopped as it started (with the last thing it said). Settings, Screen shows it, with a button for what's next: Get it (or the newer one), Restart desktop, or Try again. `/api/windows`.
+- Getting labwc asks to restart only the desktop, not the whole computer.
+- The first time Lens opens with apps in windows, it forgets the full-screen size it had before, so it opens as a window. After that it keeps whatever size you give it.
+- **Minecraft on a Raspberry Pi:** Prism Launcher from the Store starts with `MESA_GL_VERSION_OVERRIDE=3.3` on a Pi. By itself the Pi's graphics chip offers OpenGL 3.1, and Minecraft since 1.17 asks for 3.2, so it stopped as it started.
+- `dice-compositor` reads labwc's version whichever way labwc prints it.
+- DiceWeb 2.12.0: Smooth moves the world at a Pi's speed, Full glass can't freeze the screen, DiceGaming adds Shadow PC and Boosteroid.
+
 ## 2.11.1
 
 - **Fixed: "Failed to load extension from /opt/dice/shield… Internal Error while parsing rules".** Shield had never really loaded on a Pi. Chromium rebuilds an extension's rules index inside the extension's own folder, and an index made for another Chromium had been left in the repo since 2.3, in a folder (`/opt/dice`) the person can't write. Now the desktop, Lens and every app window each load their own copy of the extensions (`~/.config/dice/ext/`), made again when DiceOS changes them, and the old index is gone. Shield has a fixed ID now, wherever it's loaded from (Shield 2.5).

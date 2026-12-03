@@ -18,7 +18,7 @@
     brightness: dev.backlight ? 0.9 : null, battery: dev.battery ? { percent: 76, charging: false } : null,
     settings: cfg.settings || {},
   };
-  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.11.1', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
+  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.12.0', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
   const NETS = [[cfg.wifi && cfg.wifi.ssid ? cfg.wifi.ssid : 'Home', 84, true], ['Upstairs 5G', 61, true], ['Library Guest', 42, false], ['Printer-4F2A', 23, true]];
   const tell = (msg) => { try { parent.postMessage(Object.assign({ dice: 'emu' }, msg), location.origin); } catch (e) { /* not in the emulator after all */ } };
   const reply = (data, status) => new Response(JSON.stringify(data), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
@@ -148,6 +148,9 @@
       }
       case '/api/browse': tell({ event: 'log', text: 'Opened ' + b.url + ' in Lens (pretend)' }); return reply({ ok: true });
       case '/api/lens': tell({ event: 'log', text: 'Opened Lens' + (b.url ? ' at ' + b.url : '') + ' (pretend)' }); return reply({ ok: true });
+      // apps in windows (labwc): pretend it's installed and on
+      case '/api/windows': return reply(method === 'POST' && b.action === 'retry' ? { ok: true, why: 'restart', text: 'labwc 0.8.1 is ready. Restart the desktop and apps open in windows.' }
+        : { ok: true, why: 'on', now: 'labwc', labwc: '0.8.1', text: 'Apps open in windows (labwc 0.8.1).' });
       case '/api/kvm':
         if (method === 'POST') { tell({ event: 'log', text: 'Screen: ' + (b.action === 'back' ? 'back to DiceOS' : 'input 0x' + Number(b.code).toString(16) + ' on screen ' + b.n) + ' (pretend)' }); return reply({ ok: true }); }
         return reply({ ok: true, cec: { ok: true, me: 4, devices: [{ la: 1, kind: 'Playback 1', name: 'PlayStation 5', pa: '1.0.0.0', vendor: 'Sony', power: 'on', active: false }, { la: 3, kind: 'Tuner 1', name: 'Cable box', pa: '4.0.0.0', vendor: 'Arris', power: 'on', active: false }] },

@@ -31,7 +31,7 @@ fi
 # labwc 0.7.2 or newer: older ones can't keep the desktop underneath the windows
 LABWC_OK=0
 if command -v labwc >/dev/null 2>&1; then
-  V=$(labwc --version 2>/dev/null | sed -n 's/^labwc \([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2 \3/p' | head -n 1)
+  V=$(labwc --version 2>&1 | sed -n 's/^labwc \([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2 \3/p' | head -n 1)
   if [ -n "$V" ]; then
     set -- $V
     [ "$1" -gt 0 ] || [ "$2" -gt 7 ] || { [ "$2" -eq 7 ] && [ "$3" -ge 2 ]; } && LABWC_OK=1
