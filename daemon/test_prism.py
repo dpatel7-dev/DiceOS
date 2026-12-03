@@ -1123,6 +1123,25 @@ class GraphicsTest(unittest.TestCase):
         self.assertEqual(rules['*127.0.0.1__*'], ['ToggleAlwaysOnBottom'])   # (and the desktop stays underneath)
         self.assertIn('--class=dice-lens', prism.LENS_ARGS)
 
+    def test_problem_report_keeps_secrets_out(self):
+        def fake(cmd, **kw):
+            if cmd[0] == 'journalctl':
+                return 0, ('[ 1.0] dice-compositor: labwc stopped straight away (1); try 1\n[ 2.0] nmcli password hunter22 failed\n'
+                           '[ 3.0] Error: connecting to 192.168.1.20 from 5c:ba:37:1f:20:8a\n[ 4.0] ordinary line\n')
+            if cmd[0] == 'nmcli':
+                return 0, 'wifi:connected\nloopback:connected (externally)\n'
+            return 127, ''
+        text = prism.problem_report(None, run_=fake, client={'version': '2.12.3', 'screen': '1920x1080', 'glass': 'Smooth',
+                                                             'errors': ['TypeError: x is undefined (desk.js:10)', 'psk: abc']})
+        self.assertIn('DiceOS ' + prism.VERSION, text)
+        self.assertIn('labwc stopped straight away', text)
+        self.assertNotIn('hunter22', text)
+        self.assertNotIn('192.168.1.20', text)
+        self.assertNotIn('5c:ba:37', text)
+        self.assertNotIn('abc', text.split('Its errors')[1].split('----')[0])
+        self.assertIn('TypeError: x is undefined', text)
+        self.assertIn('Network: wifi:connected', text)
+
     def test_minecraft_starts_on_a_pi(self):
         self.assertEqual(prism.app_env_args('org.prismlauncher.PrismLauncher', 'Raspberry Pi 5 Model B Rev 1.0'),
                          ['--env=MESA_GLSL_VERSION_OVERRIDE=330', '--env=MESA_GL_VERSION_OVERRIDE=3.3'])

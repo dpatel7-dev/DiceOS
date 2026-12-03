@@ -10,6 +10,8 @@
     <gap>0</gap>
     <reuseOutputMode>yes</reuseOutputMode>
   </core>
+  <!-- the Dice top bar and dock stay in sight: maximized and new windows keep clear of them -->
+  <margin top="56" bottom="84" />
   <placement>
     <policy>center</policy>
   </placement>

@@ -352,7 +352,10 @@
     const fps = D.state.fps || 60;
     // a window filling the screen hides the world: it rests (the last picture stays for the glass to blur).
     // While you type or drag, it moves gently (6 times a second), so what you're doing gets the computer's attention.
-    const covered = Desk.wins.some((w) => w.max && !w.min && w.ws === Desk.ws);
+    // (or an app of its own is open on top of Dice, like Lens, a game or Minecraft: then the world keeps
+    // still too, so the graphics chip is all theirs)
+    const away = !!(D.sys && D.sys.status && D.sys.status.front);
+    const covered = away || Desk.wins.some((w) => w.max && !w.min && w.ws === Desk.ws);
     // Smooth: the world moves (20 or 30 times a second) only while the computer has frames to spare. Otherwise
     // it's a still picture, brought up to date once a minute: a picture that moves 7 times a second looks
     // broken, a still one looks calm, and every key and movement of the pointer gets the computer's attention.

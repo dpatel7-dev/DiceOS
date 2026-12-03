@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.12.3
+
+- **A problem report** (`/api/report`; Settings, Power and updates, "Make a report"): DiceOS's version, the computer and its system, memory, temperature, whether apps are in windows and why not, the graphics chip, the network's state, and the last errors from the desktop session, Prism and the last update. Passwords, keys, network names and addresses are left out.
+- **With apps in windows, the Dice top bar and dock stay in sight:** maximized and new windows keep clear of them (labwc's `<margin>`).
+- DiceWeb 2.12.3: the report, the Store's work and Minecraft kits, the world keeping still behind Lens and games, and fixes for the on-screen keyboard and Dice Cloud.
+
 ## 2.12.2
 
 - **Fixed: joining Wi-Fi said "802-11-wireless-security.key-mgmt: property is missing".** NetworkManager 1.48 and newer sometimes can't tell what kind of password a network takes. When that happens, Prism makes the network's settings itself, saying which kind from what the network announces (WPA2, or WPA3's SAE), and joins it. A school or work network that signs in with a name says so plainly.

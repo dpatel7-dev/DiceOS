@@ -624,6 +624,25 @@
         };
         pane.appendChild(row('Update DiceOS', 'DiceOS ' + esc(D.sys.info.version) + '. Gets the newest DiceOS from the website.', up));
         pane.appendChild(log);
+        // something not working: a report of what DiceOS sees, to paste to whoever's helping (no passwords in it)
+        const rep = h('<button class="b small" data-nav data-key="sys:report">' + D.glyph('help', 2) + 'Make a report</button>');
+        const repBox = h('<div class="uprep" hidden><pre class="uplog"></pre><div class="dca-btns"><button class="b small go" data-nav data-key="sys:repcopy">' + D.glyph('copy', 2) + 'Copy it</button><button class="b small" data-nav data-key="sys:repsave">' + D.glyph('box', 2) + 'Save it in Downloads</button></div></div>');
+        rep.onclick = async () => {
+          rep.disabled = true; rep.lastChild.textContent = 'Making it…';
+          const client = { version: D.version, screen: innerWidth + 'x' + innerHeight + ' at ' + devicePixelRatio + 'x', glass: D.prefs.smooth() ? 'Smooth' : 'Full glass', errors: (window.DICE_ERRORS || []).slice() };
+          const r = await D.sys.post('/api/report', { client }).catch(() => null);
+          rep.disabled = false; rep.lastChild.textContent = 'Make it again';
+          repBox.hidden = false;
+          repBox.querySelector('pre').textContent = (r && r.text) || 'Couldn\'t ask DiceOS for it (it may be older than 2.12.3: update first).';
+          repBox.querySelector('[data-key="sys:repcopy"]').onclick = (e) => D.copy(repBox.querySelector('pre').textContent, e.currentTarget);
+          repBox.querySelector('[data-key="sys:repsave"]').onclick = async () => {
+            const name = '~/Downloads/DiceOS report ' + new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.') + '.txt';
+            const ok = await D.sys.upload(name, new Blob([repBox.querySelector('pre').textContent], { type: 'text/plain' }), { dirs: 1 }).then((x) => x && x.ok !== false, () => false);
+            D.toast({ icon: 'box', c: ok ? '#4fc16b' : '#ff4d5e', title: ok ? 'Saved in Downloads' : 'Couldn\'t save it', text: ok ? 'Open it in Files to send it on.' : 'Copy it instead.' });
+          };
+        };
+        pane.appendChild(row('Something not working?', 'Makes a report of what DiceOS sees (versions, the screen, the graphics chip, and its recent errors), to paste to whoever is helping you. No passwords, keys, network names or addresses go in it.', rep));
+        pane.appendChild(repBox);
         pane.appendChild(row('Automatic updates', 'Checks once a week, and updates your apps from the Dice Store too.', sw(D.sys.settings.updates !== false, (v) => D.sys.saveSettings({ updates: v }), 'sys:auto', 'Automatic updates')));
       },
       about() {

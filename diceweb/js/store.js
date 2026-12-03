@@ -85,6 +85,14 @@
 
   // ---- what the Store suggests -------------------------------------------------------------------------
   // (Flathub app ids; ones Flathub doesn't have for this computer, like Steam on a Pi, don't show up)
+  // DiceOS for work, and for Minecraft: what each needs, from the picks below
+  const KITS = [
+    { id: 'work', name: 'For work and school', c: '#3a9be8', ids: ['org.libreoffice.LibreOffice', 'com.visualstudio.code'],
+      about: 'Documents, spreadsheets and slides, and a code editor. Lens is your browser, and Files, Notes and Terminal are already here.' },
+    { id: 'minecraft', name: 'For Minecraft', c: '#5fa04e', ids: ['org.prismlauncher.PrismLauncher'],
+      about: 'Prism Launcher, for Minecraft: Java Edition with mods. On a Raspberry Pi 5, pick Minecraft 1.20 or 1.21 with Sodium, and a render distance of 6 to 8.' },
+  ];
+  let kitBusy = null;
   const PICKS = CATALOG.flathub; // (in catalog.js: the DiceOS page offers the same ones to install before you start)
   const CATS = [['', 'Everything'], ['Game', 'Games'], ['AudioVideo', 'Watch and listen'], ['Graphics', 'Draw and photos'], ['Office', 'Work'], ['Education', 'Learn'], ['Development', 'Code'], ['Network', 'Internet'], ['Utility', 'Tools']];
   const WEB = [['Photopea', 'https://www.photopea.com/', 'Edit photos, in the browser'], ['Excalidraw', 'https://excalidraw.com/', 'A whiteboard to sketch on'], ['Desmos', 'https://www.desmos.com/calculator', 'A graphing calculator'],
@@ -201,6 +209,24 @@
           body.appendChild(section(q ? 'Apps for “' + q + '”' : CATS.find(([c]) => c === cat)[1], cache.results.length ? '' : 'nothing found', grid(cache.results.map(appCard))));
         } else {
           if (installed.length) body.appendChild(section('On this computer', installed.length + (installed.length === 1 ? ' app' : ' apps'), grid(installed.map((a) => appCard(Object.assign({ summary: a.version ? 'Version ' + a.version : '' }, (cache.picks && cache.picks.get(a.id)) || {}, { id: a.id, name: a.name }))))));
+          // DiceOS as a workspace, and for Minecraft: the apps for each, in one go
+          const kits = KITS.map((k) => Object.assign({}, k, { ids: k.ids.filter((id) => cache.picks.has(id)) })).filter((k) => k.ids.length);
+          if (kits.length) {
+            const row = h('<div class="sto-kits"></div>');
+            kits.forEach((k) => {
+              const missing = k.ids.filter((id) => !have.has(id)), going = kitBusy === k.id;
+              const el = h('<div class="sto-kit glass" style="--kc:' + k.c + '"><b>' + esc(k.name) + '</b><p>' + esc(k.about) + '</p><small class="muted">' + esc(k.ids.map((id) => (cache.picks.get(id) || {}).name || id).join(', ')) + '</small></div>');
+              if (!missing.length) el.appendChild(h('<span class="b small">' + D.glyph('check', 2) + 'All installed</span>'));
+              else if (going) el.appendChild(h('<span class="b small">Installing…</span>'));
+              else {
+                const b = h('<button class="b small go" data-nav data-key="sto:kit:' + k.id + '">' + D.glyph('store', 2) + (missing.length === k.ids.length ? 'Install ' + (missing.length === 1 ? 'it' : 'all ' + missing.length) : 'Install the other ' + missing.length) + '</button>');
+                b.onclick = () => installKit(k.id, missing);
+                el.appendChild(b);
+              }
+              row.appendChild(el);
+            });
+            body.appendChild(section('Get set up', '', row));
+          }
           const busy = (s.jobs || []).filter((j) => j.state === 'working' && !have.has(j.key) && j.key.includes('.'));
           if (busy.length) body.appendChild(section('Installing', '', grid(busy.map((j) => card({ id: 'fp:' + j.key, app: j.key, name: j.key.split('.').pop(), kind: 'real' }, [], j)))));
           PICKS.forEach(([title, list]) => {
@@ -213,6 +239,20 @@
       if (working) poll = setTimeout(() => { if (root.isConnected) appsTab(); }, 1200);
     }
     function install(a) { D.sys.post('/api/apps', { action: 'install', id: a.id }).then(() => { M.status = null; appsTab(); }); }
+    // a kit's apps, one after another (Flathub installs one at a time)
+    async function installKit(kit, ids) {
+      kitBusy = kit; appsTab();
+      for (const id of ids) {
+        await D.sys.post('/api/apps', { action: 'install', id });
+        for (let i = 0; i < 900 && alive; i++) { // (up to half an hour each)
+          await new Promise((r) => setTimeout(r, 2000));
+          const st = await D.sys.get('/api/apps').catch(() => null);
+          const j = st && (st.jobs || []).find((x) => x.key === id);
+          if (!j || j.state !== 'working') break;
+        }
+      }
+      kitBusy = null; M.status = null; if (alive) appsTab();
+    }
     async function remove(a) {
       const ok = await D.ask({ title: 'Remove ' + a.name + '?', text: 'It comes off this computer. Your files stay.', buttons: [{ label: 'Remove', value: true, danger: true }, { label: 'Cancel', value: false, go: true }] });
       if (ok) D.sys.post('/api/apps', { action: 'remove', id: a.id }).then(() => appsTab());

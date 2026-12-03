@@ -944,9 +944,12 @@ html[data-input="pad"] .chn .ch-bar, html[data-input="remote"] .chn .ch-bar { di
 /* ---- Dice Cloud ------------------------------------------------------------------------------- */
 .dca { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(180deg, #cfe3ff 0%, #e9f1ff 38%, var(--bg) 78%); }
 html[data-look="dark"] .dca { background: linear-gradient(180deg, #14213d 0%, #121a2c 40%, var(--bg) 80%); }
-.dca-sky { position: absolute; inset: 0 0 auto; height: 240px; pointer-events: none; opacity: .7;
-  background: radial-gradient(60px 22px at 12% 40px, #fff 98%, transparent), radial-gradient(90px 30px at 18% 52px, #fff 98%, transparent),
-    radial-gradient(70px 24px at 78% 90px, #fff 98%, transparent), radial-gradient(110px 34px at 86% 104px, #fff 98%, transparent); }
+.dca-sky { position: absolute; inset: 0 0 auto; height: 240px; pointer-events: none; opacity: .75;
+  /* soft clouds, off to the right where the words aren't (they were hard grey blobs over the title at night) */
+  background: radial-gradient(80px 26px at 72% 46px, rgba(255, 255, 255, .95), rgba(255, 255, 255, .5) 55%, transparent 75%),
+    radial-gradient(120px 36px at 80% 58px, rgba(255, 255, 255, .9), rgba(255, 255, 255, .45) 55%, transparent 75%),
+    radial-gradient(90px 28px at 92% 128px, rgba(255, 255, 255, .85), rgba(255, 255, 255, .4) 55%, transparent 75%); }
+html[data-look="dark"] .dca-sky { opacity: .12; }
 .dca-in { position: absolute; inset: 0; overflow-y: auto; padding: 34px max(28px, calc(50% - 470px)) 120px; scrollbar-width: thin; }
 .dca-in section { margin-top: 30px; }
 .dca-in h1 { margin: 0; font: 700 2rem/1.1 var(--pixel); }
@@ -1204,3 +1207,10 @@ html[data-input="pad"] .dca-file, html[data-input="remote"] .dca-file { width: 2
 .tdice-l li { display: grid; grid-template-columns: 9.5em 1fr; gap: 10px; align-items: baseline; padding: 4px 0 4px 12px; border-left: 3px solid var(--pc); font: 600 .88rem/1.3 var(--read); }
 .tdice-l li span { color: var(--muted); }
 @media (max-width: 640px) { .srow.tdice { grid-template-columns: 1fr; } }
+
+/* the Store's kits: DiceOS for work, and for Minecraft */
+.sto-kits { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.sto-kit { padding: 18px 20px; border-radius: 20px; display: grid; gap: 8px; justify-items: start; align-content: start;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--kc) 22%, transparent), transparent 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kc) 35%, transparent); }
+.sto-kit b { font: 500 1.25rem/1.1 var(--pixel); }
+.sto-kit p { margin: 0; color: var(--muted); max-width: 40em; }

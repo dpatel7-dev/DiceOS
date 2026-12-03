@@ -21,6 +21,12 @@
 <link rel="stylesheet" href="css/os.css">
 <link rel="stylesheet" href="css/setup.css">
 <script>
+  // anything that goes wrong in the page, kept (the last 30) for a problem report: Settings, Power and updates
+  window.DICE_ERRORS = [];
+  addEventListener('error', function (e) { var m = (e.message || 'error') + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : ''); DICE_ERRORS.push(new Date().toTimeString().slice(0, 8) + ' ' + m); if (DICE_ERRORS.length > 30) DICE_ERRORS.shift(); });
+  addEventListener('unhandledrejection', function (e) { var r = e.reason; DICE_ERRORS.push(new Date().toTimeString().slice(0, 8) + ' ' + (r && (r.stack || r.message) ? String(r.message || r).slice(0, 200) : String(r).slice(0, 200))); if (DICE_ERRORS.length > 30) DICE_ERRORS.shift(); });
+</script>
+<script>
   // light or dark before anything is drawn, so nothing flashes
   (function () {
     try {

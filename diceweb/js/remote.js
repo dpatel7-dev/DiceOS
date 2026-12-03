@@ -172,10 +172,15 @@
     document.documentElement.classList.add('osk-on');
     paintText(); paintKeys();
     S.play('open');
+    // the box it types into can go (its app closed, the page changed): then it goes too, by itself,
+    // instead of staying on the screen over everything until a button is pressed
+    clearInterval(K.watch);
+    K.watch = setInterval(() => { if (!K.open) return clearInterval(K.watch); if (!K.field || !K.field.isConnected || K.field.closest('[hidden]')) K.close(false); }, 300);
   };
   K.close = function (enter) {
     if (!K.open) return;
     K.open = false; K.closedAt = Date.now();
+    clearInterval(K.watch);
     box.classList.remove('open'); box.hidden = true;
     document.documentElement.classList.remove('osk-on');
     const f = K.field;

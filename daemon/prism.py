@@ -1578,6 +1578,79 @@ def app_env_args(app_id, machine=None):
     return ['--env=%s=%s' % kv for kv in sorted(PI_APP_ENV.get(app_id, {}).items())]
 
 
+# ---------------------------------------------------------------------------
+# A problem report: what someone helping needs to see, as plain text to paste anywhere (Settings,
+# Power and updates, "Make a report"). No passwords, keys, network names or addresses go in it.
+SECRET = re.compile(r'pass(word|wd|phrase)|\bpsk\b|secret|token|\b(api[ _-]?)?key\s*[=:]|\bssid\b|cookie|authoriz', re.I)
+
+
+def scrub(line):
+    line = re.sub(r'\b\d{1,3}(\.\d{1,3}){3}\b', '<address>', line)                      # IPv4
+    line = re.sub(r'\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b', '<device>', line, flags=re.I)       # MAC
+    return '[a line with a password or key, left out]' if SECRET.search(line) else line
+
+
+def journal_tail(unit, n=30, run_=None, pattern=None):
+    run_ = run_ or run
+    code, out = run_(['journalctl', '-b', '--no-pager', '-o', 'short-monotonic', '-n', str(n * 4), '-u', unit], timeout=15)
+    if code != 0:
+        return ['(no journal for %s)' % unit]
+    lines = [l for l in out.splitlines() if l.strip() and not l.startswith('-- ')]
+    if pattern:
+        lines = [l for l in lines if re.search(pattern, l, re.I)]
+    return [scrub(l[:300]) for l in lines[-n:]]
+
+
+def problem_report(settings_path=None, run_=None, client=None):
+    """The report, as text. client: what the desktop adds (its own errors, its version, the screen size)."""
+    run_ = run_ or run
+    user = desktop_user()
+    rel = dict(re.findall(r'^(\w+)="?([^"\n]*)"?', read('/etc/os-release'), re.M))
+    out = ['DiceOS problem report, %s' % time.strftime('%Y-%m-%d %H:%M'), '',
+           'DiceOS %s on %s' % (VERSION, model()), 'System: %s, Linux %s' % (rel.get('PRETTY_NAME', '?'), os.uname().release)]
+    try:
+        up = float(read('/proc/uptime').split()[0])
+        out.append('Up for %d minutes' % (up // 60))
+    except (ValueError, IndexError):
+        pass
+    mem = dict(re.findall(r'^(\w+):\s+(\d+)', read('/proc/meminfo'), re.M))
+    if mem.get('MemTotal'):
+        out.append('Memory: %d MB of %d MB free' % (int(mem.get('MemAvailable', 0)) // 1024, int(mem['MemTotal']) // 1024))
+    try:
+        out.append('Processor busy (1 min): %.2f' % os.getloadavg()[0])
+    except OSError:
+        pass
+    temp = read('/sys/class/thermal/thermal_zone0/temp').strip()
+    if temp.isdigit():
+        out.append('Temperature: %.0f C' % (int(temp) / 1000))
+    try:
+        w = windows_status(settings_path, user=user, run_=run_)
+        out += ['', 'Windows: %s (screen: %s, labwc %s, available %s, stopped at start %d times)' % (
+            w.get('why'), w.get('now') or '?', w.get('labwc') or 'none', w.get('available') or 'none', w.get('tries', 0)), '  ' + w.get('text', '')]
+        out += ['  labwc said: ' + scrub(l) for l in w.get('said') or []]
+    except Exception as e:  # noqa: BLE001 - a report never fails over one part
+        out += ['', 'Windows: (couldn\'t tell: %s)' % e]
+    try:
+        g = gpu_check(user=user)
+        now = drawing_now()
+        out += ['Graphics: %s (driver %s; screen drawn by %s, desktop by %s)' % (g.get('text'), g.get('driver') or '?', now.get('screen') or '?', now.get('desktop') or '?')]
+    except Exception as e:  # noqa: BLE001
+        out += ['Graphics: (couldn\'t tell: %s)' % e]
+    code, wifi = run_(['nmcli', '-t', '-f', 'TYPE,STATE', 'dev'], timeout=6)
+    if code == 0:
+        out.append('Network: ' + ', '.join(scrub(l) for l in wifi.splitlines() if l and not l.startswith('loopback')))
+    if client:
+        out += ['', 'The desktop: DiceWeb %s, screen %s, %s' % (client.get('version', '?'), client.get('screen', '?'), client.get('glass', '?'))]
+        errs = client.get('errors') or []
+        out += ['Its errors (newest last):' if errs else 'Its errors: none']
+        out += ['  ' + scrub(str(e))[:300] for e in errs[-20:]]
+    out += ['', '---- the desktop session ----'] + journal_tail('dice-session@%s.service' % user, 25, run_, r'error|fail|warn|labwc|cage|dice-|stopped|crash|killed')
+    out += ['', '---- Prism (DiceOS\'s helper) ----'] + journal_tail('dice.service', 20, run_, r'error|fail|traceback|exception|warn')
+    log = read(update_log()).strip().splitlines()
+    out += ['', '---- the last update ----'] + ([scrub(l[:300]) for l in log[-12:]] or ['(none yet)'])
+    return '\n'.join(out) + '\n'
+
+
 CHROMIUM_KINDS = ('lens', 'web', 'tvapp')  # Lens, a web app's window, a TV app
 
 
@@ -4209,6 +4282,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.graphics.status())
         if path == '/api/windows':  # are apps opening in windows (and why not, if not)
             return self.send(200, sysm.windows.status())
+        if path == '/api/report':  # a problem report, as text to paste anywhere
+            return self.send(200, {'ok': True, 'text': problem_report(self.server.settings_path)})
         if path == '/api/wifi':
             return self.send(200, sysm.wifi_list())
         if path == '/api/settings':
@@ -4351,6 +4426,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.graphics.fix())
         if path == '/api/windows':  # get labwc (apps in windows), or try it again after it stopped
             return self.send(200, sysm.windows.act(str(b.get('action') or '')))
+        if path == '/api/report':  # the same, with what the desktop adds (its own errors)
+            client = b.get('client') if isinstance(b.get('client'), dict) else None
+            return self.send(200, {'ok': True, 'text': problem_report(self.server.settings_path, client=client)})
         if path == '/api/lens':  # Lens, the web browser (at an address, if one's given)
             return self.send(200, sysm.lens(str(b['url']) if b.get('url') else None))
         if path == '/api/apps':

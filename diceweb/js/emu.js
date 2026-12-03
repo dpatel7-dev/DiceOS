@@ -18,7 +18,7 @@
     brightness: dev.backlight ? 0.9 : null, battery: dev.battery ? { percent: 76, charging: false } : null,
     settings: cfg.settings || {},
   };
-  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.12.2', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
+  window.DICE_SYS = { token: 'emulator', version: cfg.version || '2.12.3', settings: sys.settings, user: sys.user, host: sys.host, emulated: true };
   const NETS = [[cfg.wifi && cfg.wifi.ssid ? cfg.wifi.ssid : 'Home', 84, true], ['Upstairs 5G', 61, true], ['Library Guest', 42, false], ['Printer-4F2A', 23, true]];
   const tell = (msg) => { try { parent.postMessage(Object.assign({ dice: 'emu' }, msg), location.origin); } catch (e) { /* not in the emulator after all */ } };
   const reply = (data, status) => new Response(JSON.stringify(data), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
@@ -148,6 +148,7 @@
       }
       case '/api/browse': tell({ event: 'log', text: 'Opened ' + b.url + ' in Lens (pretend)' }); return reply({ ok: true });
       case '/api/lens': tell({ event: 'log', text: 'Opened Lens' + (b.url ? ' at ' + b.url : '') + ' (pretend)' }); return reply({ ok: true });
+      case '/api/report': return reply({ ok: true, text: 'DiceOS problem report (the emulator: a pretend computer)\n\nIts errors: ' + ((b.client && b.client.errors && b.client.errors.length) ? b.client.errors.join('\n') : 'none') + '\n' });
       // apps in windows (labwc): pretend it's installed and on
       case '/api/windows': return reply(method === 'POST' && b.action === 'retry' ? { ok: true, why: 'restart', text: 'labwc 0.8.1 is ready. Restart the desktop and apps open in windows.' }
         : { ok: true, why: 'on', now: 'labwc', labwc: '0.8.1', text: 'Apps open in windows (labwc 0.8.1).' });
