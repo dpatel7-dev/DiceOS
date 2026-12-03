@@ -32,13 +32,43 @@ def to_lens(url):
         return False
 
 
+def own(name):
+    """Your own copy of one of DiceOS's extensions (Chromium writes into its folder, and /opt/dice isn't yours):
+    the same one Lens uses, made again when DiceOS changes it."""
+    src = os.path.join(ROOT, name)
+    man = os.path.join(src, 'manifest.json')
+    if not os.path.isfile(man):
+        return None
+    dest = os.path.expanduser('~/.config/dice/ext/lens/' + name)
+    try:
+        with open(os.path.join(ROOT, 'VERSION')) as f:
+            want = '%s:%d' % (f.read().strip(), int(os.path.getmtime(man)))
+    except OSError:
+        want = '0:%d' % int(os.path.getmtime(man))
+    try:
+        with open(os.path.join(dest, '.dice-version')) as f:
+            if f.read().strip() == want and os.path.isfile(os.path.join(dest, 'manifest.json')):
+                return dest
+    except OSError:
+        pass
+    try:
+        shutil.rmtree(dest, ignore_errors=True)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copytree(src, dest, ignore=shutil.ignore_patterns('_metadata', '.dice-version'))
+        with open(os.path.join(dest, '.dice-version'), 'w') as f:
+            f.write(want + '\n')
+        return dest
+    except OSError:
+        return src
+
+
 def window(url):
     """Prism isn't answering: Lens (Chromium, with Shield and Lens's button and colours) on its own."""
     browser = shutil.which('chromium') or shutil.which('chromium-browser')
     if not browser:
         print('dice-open: no browser to open %s with' % url, file=sys.stderr)
         return False
-    exts = ','.join(p for p in (os.path.join(ROOT, 'shield'), os.path.join(ROOT, 'lens'), os.path.join(ROOT, 'lens-theme')) if os.path.isfile(os.path.join(p, 'manifest.json')))
+    exts = ','.join(p for p in (own(n) for n in ('shield', 'lens', 'lens-theme')) if p)
     args = [browser, '--user-data-dir=' + os.path.expanduser('~/.config/dice/browser'), '--no-first-run', '--no-default-browser-check', '--password-store=basic']
     if os.environ.get('WAYLAND_DISPLAY'):
         args.append('--ozone-platform=wayland')

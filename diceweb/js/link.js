@@ -248,6 +248,7 @@
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
       if (s === 'connected') { sess.state = 'connected'; sess.since = Date.now(); D.toast({ icon: 'link', c: '#8fb6ff', title: 'DiceLink: ' + sess.from + ' is using this PC', text: 'From far away. DiceLink, Disconnect ends it.' }); openInput(sess); tell(); }
+      if (s === 'failed' && sess.state !== 'connected' && S.session === sess) D.toast({ icon: 'link', c: '#96969f', title: 'DiceLink: the line to ' + sess.from + ' didn\'t open', text: 'The two couldn\'t reach each other. ' + sess.from + ' is told why.' });
       if (s === 'failed' || s === 'closed') { if (S.session === sess) end(); }
     };
     await pc.setRemoteDescription({ type: 'offer', sdp: x.sdp });

@@ -86,6 +86,14 @@
     setTimeout(() => { call('POST', '/api/desk/beat', { drawn }); }, 1200);
   };
   setTimeout(beat, 2000);
+  // the graphics chip's drivers arrived while the desktop was reloading (an update): ask about the restart now
+  setTimeout(() => {
+    call('GET', '/api/gpu').then((g) => {
+      if (!g || !g.restart || sessionStorage.getItem('dice.gpuAsked')) return;
+      try { sessionStorage.setItem('dice.gpuAsked', '1'); } catch (e) { /* fine */ }
+      if (D.remote && D.remote.event) D.remote.event({ restart: 'graphics', got: g.done || [] });
+    }).catch(() => {});
+  }, 15000);
   setInterval(beat, 20000);
   // started again without the graphics chip, after it didn't come up with it: say so, once
   if (/[?&]safe=1\b/.test(location.search)) {

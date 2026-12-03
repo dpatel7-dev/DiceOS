@@ -1,3 +1,5 @@
 dist/
 __pycache__/
 *.pyc
+# Chromium writes this into an extension folder (its rules, indexed for its own version): never ours to keep
+_metadata/

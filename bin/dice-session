@@ -41,9 +41,18 @@ mkdir -p "$HOME/.config/dice"
 # links from any app open in Lens
 DICE=$(cd "$(dirname "$0")/.." && pwd)
 export BROWSER="$DICE/bin/dice-open"
-# Shield, DiceOS's ad blocker, works inside the desktop too (Settings, and Dice's own pages)
+# Shield, DiceOS's ad blocker, works inside the desktop too (Settings, and Dice's own pages). From your
+# own copy: Chromium writes into an extension's folder (Shield's rules, indexed for its version), and
+# /opt/dice isn't yours to write, so from there Shield didn't load at all. Made again when DiceOS changes.
 SHIELD=""
-[ -f "$DICE/shield/manifest.json" ] && SHIELD="--load-extension=$DICE/shield"
+if [ -f "$DICE/shield/manifest.json" ]; then
+  EXT="$HOME/.config/dice/ext/desktop/shield"
+  WANT="$(cat "$DICE/VERSION" 2>/dev/null):$(stat -c %Y "$DICE/shield/manifest.json" 2>/dev/null)"
+  if [ "$(cat "$EXT/.dice-version" 2>/dev/null)" != "$WANT" ] || [ ! -f "$EXT/manifest.json" ]; then
+    rm -rf "$EXT" && mkdir -p "$(dirname "$EXT")" && cp -r "$DICE/shield" "$EXT" && rm -rf "$EXT/_metadata" && echo "$WANT" > "$EXT/.dice-version"
+  fi
+  if [ -f "$EXT/manifest.json" ]; then SHIELD="--load-extension=$EXT"; else SHIELD="--load-extension=$DICE/shield"; fi
+fi
 # Smooth: draw with the GPU (a Raspberry Pi's GPU is on Chromium's "maybe not" list, which left
 # everything to the CPU at a few frames a second), and never slow the desktop down when its
 # screen is off (DiceLink's doorbell, timers, music keep going)

@@ -689,6 +689,7 @@ class DicedTest(unittest.TestCase):
                 policy = json.load(f)
             self.assertIn('?lens=1', policy['NewTabPageLocation'])
             self.assertEqual(policy['ExtensionSettings'][prism.LENS_ID]['toolbar_pin'], 'force_pinned')  # Back to Dice, always there
+            self.assertEqual(policy['WebRtcLocalIpsAllowedUrls'], ['http://127.0.0.1:7070'])  # DiceLink at home: its real address
             self.assertFalse(os.path.exists(os.path.join(etc, 'usr-share', 'applications', 'serenetab.desktop')))
             self.assertFalse(os.path.exists(os.path.join(etc, 'chromium', 'policies', 'managed', 'dice-serenetab.json')))
             with open(os.path.join(etc, 'xdg', 'mimeapps.list')) as f:
@@ -985,9 +986,11 @@ class GraphicsTest(unittest.TestCase):
             g.fix(wait=True)
         finally:
             prism.gpu_check, prism.missing_packages, prism.subprocess.call = real
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][-2:], ['libgl1-mesa-dri', 'labwc'])
-        self.assertIn('DPkg::Lock::Timeout=600', calls[0])            # waits for an update that's going
+        self.assertEqual(calls[0], ['dpkg', '--configure', '-a'])      # a half-finished install is finished first
+        apt = [c for c in calls if 'apt-get' in c]
+        self.assertEqual(len(apt), 1)
+        self.assertEqual(apt[0][-2:], ['libgl1-mesa-dri', 'labwc'])
+        self.assertIn('DPkg::Lock::Timeout=600', apt[0])              # waits for an update that's going
         self.assertEqual(pushed, [{'restart': 'graphics', 'got': ['libgl1-mesa-dri', 'labwc']}])
         self.assertTrue(g.state['restart'])
         self.assertFalse(g.state['busy'])
@@ -1003,6 +1006,22 @@ class GraphicsTest(unittest.TestCase):
             prism.gpu_check, prism.missing_packages, prism.subprocess.call = real
         self.assertIn('online', g2.state['error'])
         self.assertEqual(pushed, [])
+
+    def test_who_is_really_drawing(self):
+        # the screen (labwc) with Mesa's driver loaded: the chip; the desktop's Chromium with SwiftShader: the processor
+        home, proc = tempfile.mkdtemp(), tempfile.mkdtemp()
+        def p(pid, comm, maps, args=()):
+            os.makedirs(os.path.join(proc, str(pid)))
+            with open(os.path.join(proc, str(pid), 'comm'), 'w') as f:
+                f.write(comm + '\n')
+            with open(os.path.join(proc, str(pid), 'maps'), 'w') as f:
+                f.write(maps)
+            with open(os.path.join(proc, str(pid), 'cmdline'), 'wb') as f:
+                f.write(b'\0'.join(a.encode() for a in args) + b'\0')
+        p(10, 'labwc', '7f00 r-xp /usr/lib/aarch64-linux-gnu/dri/v3d_dri.so\n')
+        p(11, 'chromium', '7f00 r-xp /usr/lib/chromium/libvk_swiftshader.so\n', ['chromium', '--type=gpu-process', '--user-data-dir=%s/.config/dice/shell' % home])
+        p(12, 'chromium', '7f00 r-xp /usr/lib/aarch64-linux-gnu/libgallium-25.0.so\n', ['chromium', '--type=gpu-process', '--user-data-dir=%s/.config/dice/browser' % home])  # (Lens: not the desktop)
+        self.assertEqual(prism.drawing_now(home, proc), {'screen': 'chip', 'desktop': 'processor'})
 
     def test_setup_and_updates_bring_them_to_a_pi_too(self):
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -1136,6 +1155,34 @@ class LensTest(unittest.TestCase):
         with open(os.path.join(self.REPO, 'lens-theme', 'manifest.json')) as f:
             self.assertIn('theme', json.load(f))
         self.assertFalse(os.path.exists(os.path.join(self.REPO, 'serenetab-theme')))
+
+    def test_own_copies_of_the_extensions(self):
+        # Chromium writes into an extension's folder (Shield's rules, indexed): the person gets their own copy
+        root, home = tempfile.mkdtemp(), tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, 'shield', '_metadata'))
+        for f, t in (('manifest.json', '{"name": "Shield"}'), ('bg.js', '1'), ('_metadata/x', 'stale')):
+            with open(os.path.join(root, 'shield', f), 'w') as fh:
+                fh.write(t)
+        dest = os.path.join(home, 'ext', 'shield')
+        self.assertEqual(prism.extension_copy('shield', dest, root=root), dest)
+        self.assertTrue(os.path.isfile(os.path.join(dest, 'bg.js')))
+        self.assertFalse(os.path.exists(os.path.join(dest, '_metadata')))        # (an old index never comes along)
+        with open(os.path.join(dest, 'note'), 'w') as fh:                          # (what Chromium writes there stays...)
+            fh.write('x')
+        prism.extension_copy('shield', dest, root=root)
+        self.assertTrue(os.path.exists(os.path.join(dest, 'note')))
+        os.utime(os.path.join(root, 'shield', 'manifest.json'), (1, 1))            # (...until DiceOS changes it)
+        prism.extension_copy('shield', dest, root=root)
+        self.assertFalse(os.path.exists(os.path.join(dest, 'note')))
+        self.assertIsNone(prism.extension_copy('nope', dest, root=root))
+        # Lens loads the person's copies; the repo keeps no index of its own
+        self.assertFalse(os.path.exists(os.path.join(self.REPO, 'shield', '_metadata')))
+        args = prism.extension_args(home=home)
+        self.assertIn(os.path.join(home, '.config', 'dice', 'ext', 'lens', 'shield'), args[0])
+        session = prism.read(os.path.join(self.REPO, 'bin', 'dice-session'))
+        self.assertIn('.config/dice/ext/desktop/shield', session)
+        with open(os.path.join(self.REPO, 'shield', 'manifest.json')) as f:
+            self.assertIn('key', json.load(f))                                     # (its own fixed ID, wherever it is)
 
     def test_shield_never_blocks_signing_in(self):
         # Google and Microsoft accounts (and Apple's) sign in through these: nothing in Shield's list may cover them

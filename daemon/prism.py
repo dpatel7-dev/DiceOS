@@ -137,6 +137,17 @@ def user_env(user):
     return env
 
 
+def person(user):
+    """(uid, gid) of the person at the desktop, for files Prism (root) makes for them; None for root."""
+    if not user or user == 'root':
+        return None
+    try:
+        pw = pwd.getpwnam(user)
+        return (pw.pw_uid, pw.pw_gid)
+    except KeyError:
+        return None
+
+
 def compositor(user=None):
     """'labwc' (apps in windows) or 'cage' (one thing at a time, full screen), as dice-session wrote it."""
     try:
@@ -1068,16 +1079,56 @@ class Brain:
 # own close button, Back to Dice, Home on a remote, Super + Esc, or holding Esc. It opens your
 # tabs again next time.
 LENS_ID = 'pnchgcbepahgakaokcdjcpeokjdkhgce'  # (fixed by the "key" in lens/manifest.json)
+SHIELD_ID = 'nmkeopapfggeaaedhjnnjgejekhcffng'  # (and Shield's, by the "key" in shield/manifest.json)
 # dice-open shows this small secret, which only the person at the desktop can read.
 OPEN_TOKEN = secrets.token_urlsafe(18)
 
 
-def extension_args(app=False):
-    """Chromium's switches for Shield (and, in Lens's windows, Lens's button and colours)."""
-    exts = [os.path.join(ROOT, 'shield')]
-    if not app:
-        exts += [os.path.join(ROOT, 'lens'), os.path.join(ROOT, 'lens-theme')]
-    exts = [e for e in exts if os.path.isfile(os.path.join(e, 'manifest.json'))]
+def extension_copy(name, dest, owner=None, root=ROOT):
+    """The person's own copy of one of DiceOS's Chromium extensions, at dest. Chromium writes into an
+    unpacked extension's folder (Shield's rules, indexed for its own version), and /opt/dice isn't the
+    person's to write: from the system's copy, Lens couldn't load Shield at all ("Internal Error while
+    parsing rules"). Made again when DiceOS changes it. None if there's no such extension."""
+    src = os.path.join(root, name)
+    man = os.path.join(src, 'manifest.json')
+    if not os.path.isfile(man):
+        return None
+    want = '%s:%d' % (VERSION, int(os.path.getmtime(man)))
+    stamp = os.path.join(dest, '.dice-version')
+    if read(stamp).strip() == want and os.path.isfile(os.path.join(dest, 'manifest.json')):
+        return dest
+    shutil.rmtree(dest, ignore_errors=True)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.copytree(src, dest, ignore=shutil.ignore_patterns('_metadata', '.dice-version'))
+    with open(stamp, 'w') as f:
+        f.write(want + '\n')
+    if owner:
+        for top, dirs, files in os.walk(os.path.dirname(dest)):
+            for x in [top] + [os.path.join(top, d) for d in dirs] + [os.path.join(top, f) for f in files]:
+                try:
+                    os.chown(x, *owner)
+                except OSError:
+                    pass
+    return dest
+
+
+def extension_args(app=False, home=None, owner=None, fresh=True):
+    """Chromium's switches for Shield (and, in Lens's windows, Lens's button and colours). With home: the
+    person's own copies (~/.config/dice/ext/lens/...), made again only if fresh (not while Lens is open)."""
+    names = ['shield'] + ([] if app else ['lens', 'lens-theme'])
+    exts = []
+    for n in names:
+        if home:
+            dest = os.path.join(home, '.config', 'dice', 'ext', 'lens', n)
+            try:
+                got = extension_copy(n, dest, owner) if fresh else (dest if os.path.isfile(os.path.join(dest, 'manifest.json')) else None)
+            except OSError:
+                got = None
+            if got:
+                exts.append(got)
+                continue
+        if os.path.isfile(os.path.join(ROOT, n, 'manifest.json')):
+            exts.append(os.path.join(ROOT, n))
     if not exts:
         return []
     return ['--load-extension=' + ','.join(exts), '--disable-features=DisableLoadExtensionCommandLineSwitch']
@@ -1195,6 +1246,43 @@ def gpu_check(dev='/dev/dri', drm='/sys/class/drm', libs=('/usr/lib',), user=Non
     return out
 
 
+def drawing_now(home=None, proc='/proc'):
+    """Who's really drawing, right now: {'screen': ..., 'desktop': ...}, each 'chip' or 'processor' (None if
+    it isn't running). The screen is the compositor (labwc or cage); the desktop is the Chromium showing
+    DiceWeb. A program drawing with the graphics chip has Mesa's driver loaded (a *_dri.so, or libgallium);
+    Chromium without it draws with SwiftShader, on the processor."""
+    if home is None:
+        try:
+            home = pwd.getpwnam(desktop_user()).pw_dir
+        except KeyError:
+            home = ''
+    shell = '--user-data-dir=%s/.config/dice/shell' % home
+    out = {'screen': None, 'desktop': None}
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return out
+    chip = re.compile(r'_dri\.so|libgallium|libdril')
+    for d in names:
+        if not d.isdigit():
+            continue
+        base = os.path.join(proc, d)
+        comm = read(os.path.join(base, 'comm')).strip()
+        if comm in ('labwc', 'cage') and out['screen'] is None:
+            out['screen'] = 'chip' if chip.search(read(os.path.join(base, 'maps'))) else 'processor'
+            continue
+        if out['desktop'] is None and comm.startswith('chrom'):
+            try:
+                with open(os.path.join(base, 'cmdline'), 'rb') as f:
+                    args = f.read().decode('utf-8', 'replace').split('\0')
+            except OSError:
+                continue
+            if '--type=gpu-process' in args and shell in args:
+                m = read(os.path.join(base, 'maps'))
+                out['desktop'] = 'chip' if chip.search(m) else 'processor'
+    return out
+
+
 def missing_packages(names, run_=None):
     """Of these packages, the ones this computer can get and hasn't got."""
     run_ = run_ or run
@@ -1210,14 +1298,33 @@ def missing_packages(names, run_=None):
 class Graphics:
     """Gets the graphics chip drawing: its drivers, and the right to use it. In the background,
     once the computer is online; then the next start (or Restart) uses them."""
-    def __init__(self, push, log='/var/log/dice-packages.log'):
+    def __init__(self, push, log='/var/log/dice-packages.log', settings_path=None):
         self.push = push
         self.log = log
+        self.settings_path = settings_path
         self.state = {'busy': False, 'done': [], 'error': '', 'restart': False}
         self.lock = threading.Lock()
 
     def status(self):
-        st = gpu_check(user=desktop_user())
+        user = desktop_user()
+        st = gpu_check(user=user)
+        st['version'] = VERSION
+        st['compositor'] = compositor(user)
+        st['now'] = drawing_now()
+        # why the desktop might be drawing without the chip even with its drivers there
+        try:
+            home = pwd.getpwnam(user).pw_dir
+        except KeyError:
+            home = ''
+        try:
+            with open(os.path.join(home, '.config', 'dice', 'keepup.json')) as f:
+                kept = json.load(f)
+            boot = read('/proc/sys/kernel/random/boot_id').strip()
+            st['safe'] = bool(kept.get('safe')) and kept.get('boot') == boot
+        except (OSError, ValueError, AttributeError):
+            st['safe'] = False
+        scr = load_settings(self.settings_path).get('screen') if self.settings_path else None
+        st['gpu_off'] = isinstance(scr, dict) and scr.get('gpu') is False
         with self.lock:
             st.update(self.state, busy=self.state['busy'])
         return st
@@ -1249,13 +1356,17 @@ class Graphics:
                 with open(self.log, 'a') as f:
                     f.write('%s: getting %s\n' % (time.strftime('%Y-%m-%d %H:%M'), ' '.join(want)))
                     f.flush()
+                    # (a computer switched off in the middle of installing something has to finish that first,
+                    # or nothing else installs: "dpkg was interrupted")
+                    subprocess.call(['dpkg', '--configure', '-a'], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=1800)
                     code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=3600)
                     if code != 0:  # (its list of packages may be old)
                         subprocess.call(['apt-get', 'update', '-o', 'DPkg::Lock::Timeout=600'], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=1200)
                         code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=3600)
                 if code != 0:
+                    said = [l.strip() for l in read(self.log)[-6000:].splitlines() if re.match(r'^(E|Err):', l.strip())]
                     with self.lock:
-                        self.state['error'] = 'Couldn\'t get %s (is the computer online?). It tries again later.' % ', '.join(want)
+                        self.state['error'] = 'Couldn\'t get %s%s. It tries again in 10 minutes.' % (', '.join(want), (': ' + said[-1][:200]) if said else ' (is the computer online?)')
                     return
                 got += want
             with self.lock:
@@ -1828,7 +1939,7 @@ class System:
         self.remote = Remote(settings_path)
         self.monitors = Monitors()
         self.apps = Apps(self.remote.push)
-        self.graphics = Graphics(self.remote.push)
+        self.graphics = Graphics(self.remote.push, settings_path=settings_path)
         self.remote.intercept = lambda ev: ev.get('a') in ('home', 'menu') and self.apps.close_front()  # a TV remote's Home is CEC's "root menu"
         self.power_keys = PowerKeys(self.remote.push, home=self.apps.close_front, front=self.apps.front,
                                     voice_key=lambda: load_settings(self.settings_path).get('voice_key'))
@@ -2069,15 +2180,16 @@ class System:
         if not browser:
             return {'ok': False, 'error': 'No web browser is installed (sudo apt install chromium).'}
         profile = '%s/.config/dice/browser' % home  # (the same profile SereneTab's windows had: you stay signed in)
-        args = [browser, '--ozone-platform=wayland', '--user-data-dir=' + profile] + LENS_ARGS + gpu_args(self.settings_path) + extension_args()
-        if self.apps.running_kind('lens'):
+        owner = person(user)
+        running = self.apps.running_kind('lens')
+        args = [browser, '--ozone-platform=wayland', '--user-data-dir=' + profile] + LENS_ARGS + gpu_args(self.settings_path) + extension_args(home=home, owner=owner, fresh=not running)
+        if running:
             # (Chromium hands it to the Lens that's open and stops)
             return self.apps.launch(args + [url or 'http://127.0.0.1:7070/?lens=1'], 'Lens', 'lens-tab', 'lens', track=False)
-        if user != 'root':
+        if owner:
             try:
-                pw = pwd.getpwnam(user)
-                lens_prefs(profile, os.path.join(home, 'Downloads'), (pw.pw_uid, pw.pw_gid))
-            except (KeyError, OSError):
+                lens_prefs(profile, os.path.join(home, 'Downloads'), owner)
+            except OSError:
                 pass
         # your tabs from last time, and this one
         return self.apps.launch(args + ['--restore-last-session'] + ([url] if url else []), 'Lens', 'lens', 'lens')
@@ -2099,7 +2211,7 @@ class System:
             # Super + Esc, or holding Esc closes it.
             profile = '%s/.config/dice/apps/%s' % (home, re.sub(r'[^a-z0-9.-]', '', host.lower())[:60] or 'app')
         args = [browser, '--ozone-platform=wayland', '--user-data-dir=' + profile, '--no-first-run', '--password-store=basic',
-                '--autoplay-policy=no-user-gesture-required'] + gpu_args(self.settings_path) + extension_args(app=True)
+                '--autoplay-policy=no-user-gesture-required'] + gpu_args(self.settings_path) + extension_args(app=True, home=home, owner=person(user))
         if full and self.windowed():
             # with apps in windows: a big window of its own, with a title bar and a close button (its
             # video goes full screen with the site's own button, and Esc brings it back)
@@ -4276,6 +4388,10 @@ WEB_TYPES = ('x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', 'ap
 CHROMIUM_POLICY = {'NewTabPageLocation': 'http://127.0.0.1:7070/?lens=1', 'HomepageLocation': 'http://127.0.0.1:7070/?lens=1', 'ShowHomeButton': True,
                    'ExtensionSettings': {LENS_ID: {'toolbar_pin': 'force_pinned'}},
                    'ScreenCaptureWithoutGestureAllowedForOrigins': ['http://127.0.0.1:7070'], 'TabCaptureAllowedByOrigins': ['http://127.0.0.1:7070'],
+                   # DiceLink: the desktop gives a laptop on the same Wi-Fi its real address on the home network,
+                   # not a hidden ".local" name the laptop has to find (some Wi-Fi never lets it: "Opening a
+                   # direct line for the picture" then never got further)
+                   'WebRtcLocalIpsAllowedUrls': ['http://127.0.0.1:7070'],
                    'DefaultBrowserSettingEnabled': False, 'PromotionalTabsEnabled': False, 'MetricsReportingEnabled': False,
                    'PopupsAllowedForUrls': ['http://127.0.0.1:7070']}
 # SereneTab's (Lens was called SereneTab before 2.10)

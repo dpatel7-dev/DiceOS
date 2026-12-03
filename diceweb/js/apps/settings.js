@@ -394,19 +394,28 @@
           const chip = h('<div class="chipbox" aria-live="polite"><span class="b small">Checking…</span></div>');
           const chipRow = row('Graphics chip', 'Whether it\'s doing the drawing.', chip);
           pane.appendChild(chipRow);
+          // (and what this page itself draws with: WebGL names the chip, or SwiftShader if it's the processor)
+          const webgl = (() => { try { const gl = document.createElement('canvas').getContext('webgl'); if (!gl) return ''; const x = gl.getExtension('WEBGL_debug_renderer_info'); return String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch (e) { return ''; } })();
           const paintChip = (g) => {
             if (!chipRow.isConnected || !g) return;
             const say = (t) => { chipRow.querySelector('div > span').textContent = t; };
             const put = (html, onclick) => { chip.innerHTML = html; const b = chip.querySelector('button'); if (b && onclick) b.onclick = onclick; };
-            if (g.ok && !g.restart) { say(g.text); put('<span class="b small">Working</span>'); return; }
-            if (g.busy) { say('Getting the graphics drivers. You can keep using DiceOS.'); put('<span class="b small">Getting them…</span>'); setTimeout(() => D.sys.get('/api/gpu').then(paintChip), 3000); return; }
+            const now = g.now || {}, by = (w) => (w === 'chip' ? 'the graphics chip' : 'the processor');
+            const soft = now.screen === 'processor' || now.desktop === 'processor' || /swiftshader|llvmpipe|softpipe/i.test(webgl);
+            const why = now.desktop === 'processor' && g.safe ? ' (DiceOS started it without the chip, after the screen had trouble starting: a restart tries the chip again)'
+              : now.desktop === 'processor' && g.gpu_off ? ' (because "Draw with the graphics chip" is off, below)' : '';
+            const detail = [now.screen ? 'The screen is drawn by ' + by(now.screen) + '.' : '', now.desktop ? 'The desktop is drawn by ' + by(now.desktop) + why + '.' : '',
+              webgl ? '(' + webgl.replace(/\s*\(.*$/, '') + ')' : '', 'DiceOS ' + (g.version || D.sys.info.version) + '.'].filter(Boolean).join(' ');
+            if (g.busy) { say('Getting the graphics drivers. You can keep using DiceOS. ' + detail); put('<span class="b small">Getting them…</span>'); setTimeout(() => D.sys.get('/api/gpu').then(paintChip), 3000); return; }
             if (g.restart) {
-              say('DiceOS got ' + (g.done || []).join(', ') + '. Restart to use them.');
+              say('DiceOS got ' + (g.done || []).join(', ') + '. Restart to use them. ' + detail);
               put('<button class="b small go" data-nav data-key="perf:chiprestart">' + D.glyph('restart', 2) + 'Restart</button>', () => D.sys.power('reboot'));
               return;
             }
-            say(g.text + (g.error ? ' ' + g.error : ''));
+            if (g.ok && !soft) { say(g.text + ' ' + detail); put('<span class="b small">Working</span>'); return; }
+            say((g.ok ? 'The drivers are here, but not everything uses the chip yet. ' : g.text + ' ') + detail + (g.error ? ' ' + g.error : ''));
             if (g.why === 'no-drivers' || g.why === 'no-access') put('<button class="b small go" data-nav data-key="perf:chipfix">Get the drivers</button>', () => D.sys.post('/api/gpu').then(paintChip));
+            else if (g.ok && soft && !g.gpu_off) put('<button class="b small go" data-nav data-key="perf:chiprestart">' + D.glyph('restart', 2) + 'Restart</button>', () => D.sys.power('reboot'));
             else put('<span class="b small">Not drawing</span>');
           };
           D.sys.get('/api/gpu').then(paintChip);

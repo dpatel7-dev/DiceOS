@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.11.1
+
+- **Fixed: "Failed to load extension from /opt/dice/shield… Internal Error while parsing rules".** Shield had never really loaded on a Pi. Chromium rebuilds an extension's rules index inside the extension's own folder, and an index made for another Chromium had been left in the repo since 2.3, in a folder (`/opt/dice`) the person can't write. Now the desktop, Lens and every app window each load their own copy of the extensions (`~/.config/dice/ext/`), made again when DiceOS changes them, and the old index is gone. Shield has a fixed ID now, wherever it's loaded from (Shield 2.5).
+- **DiceLink at home:** the desktop gives a laptop on the same Wi-Fi its real address on the home network (`WebRtcLocalIpsAllowedUrls`), instead of a hidden ".local" name some Wi-Fi never lets the laptop find. That's why "Opening a direct line for the picture" could fail with both at home.
+- **Who's drawing:** Prism looks at what the screen (labwc or cage) and the desktop's Chromium really have loaded, and Settings, Performance says whether each is drawn by the graphics chip or the processor, and why.
+- Getting the graphics drivers first finishes an install a power cut left half done ("dpkg was interrupted"), which otherwise blocks every install. If it still can't get them, it says what apt said.
+- DiceWeb 2.11.1.
+
 ## 2.11.0
 
 - **Apps in real windows.** Lens, Store apps, games and TV apps now open in windows with a title bar and a close button, over the Dice desktop: move them, resize them, maximise them (double-click the title, or Super + Up), snap them to a side (Super + Left/Right), and go between them with Alt + Tab. The Dice desktop is always underneath, never in the way. This is labwc (`labwc/`), started by `bin/dice-compositor` in place of cage. If the desktop ever stops, it starts again by itself and your windows stay open. Settings, Screen, "Apps open: Full screen" goes back to one thing at a time (cage), and so does DiceOS itself if labwc isn't installed yet, is older than 0.7.2, or doesn't start twice in a row. Prism installs labwc by itself, with the graphics drivers.
