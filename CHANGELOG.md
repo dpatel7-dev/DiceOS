@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.13.0
+
+- **Dice Workstation: the DiceOS desktop as an app,** for a computer that can't run DiceOS (a school Mac, or Linux). `curl -fsSL https://djp7.pythonanywhere.com/workstation/install.sh | sh`, or pick **dice workstation** in pca, then type `dice` (or open Dice from Launchpad). It runs Prism with `--workstation`, as you: no sudo and no administrator password, everything in `~/.dice-workstation` (with a private Python from python-build-standalone if the Mac has no working one of its own), the `dice` command, and Dice in `~/Applications` with Cubby as its icon. It opens in Chrome (or Edge, or Brave) as an app window, with the browser's own settings and rules, or the usual browser.
+- **It never touches the computer itself, or gets around its rules.** In Workstation mode Prism refuses to change Wi-Fi, Bluetooth, brightness, Shield, drivers, apps, the computer's name, time zone or keyboard, the password and the rest (`WS_HANDS_OFF`); restarting and shutting down only restart or quit Dice; links and Lens open in the computer's own browser, so its filters apply. Files are your home folder and `/Volumes`; Terminal is your own shell.
+- **Only its owner can open it.** Each Workstation has its own key in `~/.dice-workstation/key` (only you can read it). The desktop page, with its token, only opens with a cookie that a one-time ticket gives (`dice` asks for one with the key, so the key never goes in an address, where other people on the same Mac could see it). Another person's Dice on the same Mac gets its own port.
+- On a Mac, Prism reads the volume, battery and memory the Mac's way (osascript, pmset, sysctl and vm_stat).
+- Any one part of Prism that fails now answers with what went wrong instead of dropping the request.
+- DiceWeb 2.13.0: the planner page, and Dice Workstation's own Settings, power menu and Store.
+
 ## 2.12.3
 
 - **A problem report** (`/api/report`; Settings, Power and updates, "Make a report"): DiceOS's version, the computer and its system, memory, temperature, whether apps are in windows and why not, the graphics chip, the network's state, and the last errors from the desktop session, Prism and the last update. Passwords, keys, network names and addresses are left out.

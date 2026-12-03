@@ -434,8 +434,8 @@
       const p = menuEl.querySelector('.power'), b = pick('power');
       if (!p.hidden) { p.hidden = true; b.setAttribute('aria-expanded', 'false'); return; }
       p.hidden = false; b.setAttribute('aria-expanded', 'true');
-      p.innerHTML = '<button class="mi" data-nav data-key="pw:sleep">' + D.icon('moon', '#a487dd', 2) + 'Sleep</button><button class="mi" data-nav data-key="pw:restart">' + D.icon('restart', '#7cc4ff', 2) + 'Restart</button>' +
-        (D.sys ? '<button class="mi" data-nav data-key="pw:off">' + D.icon('power', '#ff4d5e', 2) + 'Shut down</button>' : '') +
+      p.innerHTML = '<button class="mi" data-nav data-key="pw:sleep">' + D.icon('moon', '#a487dd', 2) + 'Sleep</button><button class="mi" data-nav data-key="pw:restart">' + D.icon('restart', '#7cc4ff', 2) + D.pw.reboot + '</button>' +
+        (D.sys ? '<button class="mi" data-nav data-key="pw:off">' + D.icon('power', '#ff4d5e', 2) + D.pw.shutdown + '</button>' : '') +
         '<button class="mi" data-nav data-key="pw:desk">' + D.icon('desktop', '#8fd16a', 2) + 'Switch to Desktop</button><button class="mi" data-nav data-key="pw:wall">' + D.icon('home', '#3f9e6e', 2) + 'Dice Home</button>' + (D.onSite ? '<button class="mi" data-nav data-key="pw:leave">' + D.icon('exit', '#ef6a1f', 2) + 'Back to the website</button>' : '');
       p.querySelector('[data-key="pw:sleep"]').onclick = () => { Menu.close(true); D.sleep(); };
       p.querySelector('[data-key="pw:restart"]').onclick = () => { Menu.close(true); if (D.sys) D.sys.power('reboot'); else D.restart(); };
@@ -522,7 +522,7 @@
       const g = h('<div class="qgroup"></div>');
       g.appendChild(segRow('Look', [['auto', 'Clock'], ['day', 'Day'], ['night', 'Night']], s.look, (v) => { D.set('look', v); D.applyLook(true); }, 'q:look'));
       const st = D.sys && D.sys.status;
-      if (st && st.wifi !== null) {
+      if (st && st.wifi !== null && !D.ws) {
         const w = h('<button class="toggle-row" data-nav data-key="q:wifi"><span>Wi-Fi<small>' + esc(st.wifi && st.wifi.ssid ? 'Connected to ' + st.wifi.ssid : 'Not connected') + '</small></span>' + D.glyph('wifi', 2) + '</button>');
         w.onclick = () => { Qam.close(true); D.launch('settings', { arg: 'wifi' }); };
         g.appendChild(w);
@@ -572,7 +572,7 @@
         const lk = h('<button class="b small" data-nav data-key="q:lock">' + D.glyph('lock', 2) + 'Lock</button>');
         lk.onclick = () => { Qam.close(true); D.lock(); };
         row.appendChild(lk);
-        [['restart', 'Restart', 'reboot'], ['power', 'Shut down', 'shutdown']].forEach(([ic, n, a]) => { const b = h('<button class="b small" data-nav data-key="q:' + a + '">' + D.glyph(ic, 2) + n + '</button>'); b.onclick = () => { Qam.close(true); D.sys.power(a); }; row.appendChild(b); });
+        [['restart', D.pw.reboot, 'reboot'], ['power', D.pw.shutdown, 'shutdown']].forEach(([ic, n, a]) => { const b = h('<button class="b small" data-nav data-key="q:' + a + '">' + D.glyph(ic, 2) + n + '</button>'); b.onclick = () => { Qam.close(true); D.sys.power(a); }; row.appendChild(b); });
         body.appendChild(row);
       }
     },
@@ -1072,6 +1072,8 @@
     M.load();
     const first = D.state.fresh;
     if (D.sys) fromPi(first);
+    // the planner page: only Axiom, straight away (and nothing of DiceTV drawn behind it)
+    if (D.plannerPage && D.planner) { D.boot('off'); D.planner.start(); D.emit('booted'); return; }
     Hero.set(D.app(D.state.recent[0] || 'hum'));
     Shell.go('home', null, { root: true, quiet: true });
     requestAnimationFrame(loop);

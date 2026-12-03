@@ -44,6 +44,24 @@
     saveSettings: (s) => { Object.assign(Sys.settings, s); return call('POST', '/api/settings', s); },
     power: (action) => {
       if (action === 'standby') return Promise.resolve(D.standby());
+      if (D.ws) {
+        // Dice Workstation: Restart Dice reloads it; Quit Dice stops it and closes its window. The
+        // computer itself is left alone (its own menu restarts or shuts it down).
+        const quit = action === 'shutdown';
+        return D.ask({ title: quit ? 'Quit Dice Workstation?' : 'Restart Dice Workstation?', text: quit ? 'Your windows are saved, and come back next time you type dice in Terminal (or open Dice from your Applications).' : 'Dice reloads, with your windows as they were. The computer stays on.',
+          buttons: [{ label: quit ? 'Quit Dice' : 'Restart Dice', value: true, go: true }, { label: 'Cancel', value: false }] })
+          .then((ok) => {
+            if (!ok) return false;
+            if (D.saveSession) D.saveSession(); D.save(true);
+            if (!quit) { location.reload(); return true; }
+            call('POST', '/api/power', { action: 'quit' }).catch(() => {});
+            setTimeout(() => {
+              try { window.close(); } catch (e) { /* only some windows can close themselves */ }
+              document.body.innerHTML = '<div style="position:fixed;inset:0;display:grid;place-items:center;background:#f1f0ec;color:#111113;font:500 18px/1.5 system-ui,sans-serif;text-align:center"><div><b style="font-size:26px">Dice is closed.</b><br>You can close this window. Type <code>dice</code> in Terminal to open it again.</div></div>';
+            }, 500);
+            return true;
+          });
+      }
       // a full shut down can't be undone with the remote (a Pi turns back on with its own button, or
       // by unplugging it): so Turn off (standby) comes first
       if (action === 'shutdown') {
@@ -99,7 +117,7 @@
   // leaving it in Settings, Screen (once each time DiceOS starts, and not while that's what's being fixed)
   setTimeout(() => {
     call('GET', '/api/windows').then((w) => {
-      if (!w || !w.why || w.why === 'on' || w.why === 'off' || w.busy || sessionStorage.getItem('dice.winAsked')) return;
+      if (D.ws || !w || !w.why || w.why === 'on' || w.why === 'off' || w.busy || sessionStorage.getItem('dice.winAsked')) return;
       try { sessionStorage.setItem('dice.winAsked', '1'); } catch (e) { /* fine */ }
       const act = w.why === 'restart' ? ['Restart the desktop', () => call('POST', '/api/power', { action: 'restart-desktop' })]
         : w.can_get ? [w.why === 'old' ? 'Get the newer one' : 'Get it', () => call('POST', '/api/windows', { action: 'get' }).then(() => D.toast({ icon: 'store', c: '#3a9be8', title: 'Getting labwc', text: 'It asks to restart the desktop when it\'s in.' }))]

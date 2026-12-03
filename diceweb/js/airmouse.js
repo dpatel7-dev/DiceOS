@@ -176,7 +176,7 @@
       const cec = D.remote && D.remote.cec && D.remote.cec.available;
       const buttons = [{ label: 'Sleep', value: 'sleep', go: true }];
       if (cec) buttons.push({ label: 'Turn the TV off', value: 'tv' });
-      if (D.sys) buttons.push({ label: 'Restart', value: 'reboot' }, { label: 'Shut down', value: 'shutdown', danger: true });
+      if (D.sys) buttons.push({ label: D.pw.reboot, value: 'reboot' }, { label: D.pw.shutdown, value: 'shutdown', danger: true });
       buttons.push({ label: 'Cancel', value: null });
       D.ask({ title: 'Power', text: 'What would you like to do?', buttons }).then((v) => {
         if (v === 'sleep') D.sleep();

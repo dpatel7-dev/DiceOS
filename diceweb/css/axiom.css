@@ -375,3 +375,26 @@
 .ax-md h1, .ax-md h2, .ax-md h3, .ax-md h4 { font-family: var(--ax-serif); font-weight: 400; }
 .ax-md a.md-tag { color: var(--ax-gold-hot); }
 .ax-md a.md-wiki { color: #c9b6f5; }
+
+/* the planner page (the website's /planner): Axiom on its own, filling the window, and nothing of
+   DiceWeb around it but its dialogs and notes */
+html.planner-page :is(#app, #desk, #menu, #qam, #search, #boot, #perf, #launch, #scrim, #legend, #dim, #sleep) { display: none !important; }
+#planner { position: fixed; inset: 0; z-index: 5; container-type: size; }
+.pl-side { display: grid; gap: 4px; margin-top: auto; padding: 10px 0; }
+.pl-side + .ax-look { margin-top: 0; }
+.pl-btn { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border: 0; border-radius: 10px; background: none; cursor: pointer; color: var(--ax-dim);
+  font: 600 .86rem/1.2 var(--ax-sans); text-decoration: none; text-align: left; }
+.pl-btn:hover { color: var(--ax-ink); background: rgba(243, 234, 217, .06); }
+.pl-btn .gl { background: currentColor; flex: none; }
+.pl-btn.on { color: var(--ax-gold-hot); }
+@container (max-width: 760px) {
+  .pl-side { display: flex; margin: 0 0 0 auto; padding: 0 6px; }
+  .pl-side + .ax-look { margin-left: 0; }
+  .pl-btn span { display: none; }
+}
+.pl-over { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgba(6, 8, 12, .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.pl-panel { width: min(860px, 100%); height: min(680px, 100%); display: grid; grid-template-rows: auto auto minmax(0, 1fr); border-radius: 22px; overflow: hidden; }
+.pl-panel header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 4px; }
+.pl-panel header b { font-size: 1.15rem; }
+.pl-note { margin: 0; padding: 4px 18px 12px; color: var(--muted, #8a8a94); font-size: .92rem; max-width: 64ch; }
+.pl-set { position: relative; min-height: 0; overflow: hidden; border-top: 1px solid var(--line, rgba(127, 127, 140, .2)); }

@@ -8,7 +8,13 @@
     ['perf', 'Performance', 'chart', '#8fd16a'], ['start', 'Starting up', 'power', '#ef6a1f'], ['cloud', 'Dice Cloud', 'link', '#3a9be8'], ['storage', 'Storage', 'lock', '#2bc4b2'], ['about', 'About', 'help', '#96969f']];
 
   // on a computer running Dice, there's more to set: Wi-Fi, the screen, power and updates
-  if (D.sys) {
+  if (D.sys && D.ws) {
+    // (a Workstation: Wi-Fi, Bluetooth, the screen and power are the computer's own, in its own settings)
+    SECTIONS.splice(SECTIONS.findIndex((x) => x[0] === 'storage'), 0, ['system', 'Updates', 'restart', '#ef6a1f']);
+    SECTIONS.splice(SECTIONS.findIndex((x) => x[0] === 'about'), 0, ['device', 'This computer', 'desktop', '#5b6ee0']);
+    // (the TV remote is a Pi thing; Shield, which changes the computer's own DNS, stays out by itself)
+    ['remote'].forEach((id) => { const i = SECTIONS.findIndex((x) => x[0] === id); if (i >= 0) SECTIONS.splice(i, 1); });
+  } else if (D.sys) {
     SECTIONS.splice(2, 0, ['wifi', 'Wi-Fi', 'wifi', '#2bc4b2'], ['bt', 'Bluetooth', 'bt', '#3a7bd5'], ['display', 'Screen', 'desktop', '#7cc4ff']);
     SECTIONS.splice(SECTIONS.findIndex((x) => x[0] === 'storage'), 0, ['system', 'Power and updates', 'restart', '#ef6a1f']);
     SECTIONS.splice(SECTIONS.findIndex((x) => x[0] === 'about'), 0, ['device', 'This computer', 'desktop', '#5b6ee0']);
@@ -78,7 +84,7 @@
           b.onclick = () => { D.set('avatar', id); av.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
           av.appendChild(b);
         });
-        if (D.sys) {
+        if (D.sys && !D.ws) {
           const pw = h('<button class="b small" data-nav data-key="you:pw">' + D.glyph('lock', 2) + 'Change</button>');
           pw.onclick = () => D.ask({ title: 'A new password', text: 'For signing in to this computer (sudo, SSH). At least 4 characters.', input: { type: 'password', label: 'New password' }, buttons: [{ label: 'Save it', value: true, go: true }, { label: 'Cancel', value: false }] })
             .then((r) => { if (r && r.value) D.sys.post('/api/password', { password: r.value }).then((x) => D.toast(x.ok ? { icon: 'lock', c: '#4fc16b', title: 'Password changed', text: 'Use it next time this computer asks.' } : { icon: 'lock', c: '#ff4d5e', title: 'Not changed', text: x.error || '' })); });
@@ -310,13 +316,21 @@
           if (!cfg) return D.toast({ icon: 'box', c: '#ff4d5e', title: 'That isn\'t a dice.json', text: 'Make one on the website, or save one here.' });
           const n = D.prefs.apply(cfg);
           let msg = n + (n === 1 ? ' setting' : ' settings') + ' changed.';
-          if (D.sys) {
+          if (D.sys && !D.ws) {
             const r = await D.sys.post('/api/device', cfg);
             if (r && r.done) msg = [msg].concat(r.done).concat((r.problems || []).map((p) => 'Heads up: ' + p)).join(' ');
           }
           D.toast({ icon: 'box', c: '#4fc16b', title: 'Used your dice.json', text: msg });
           show('device');
         };
+        if (D.ws) {
+          // a Workstation: the computer's name, time zone, keyboard and Wi-Fi are its own, set in its own settings
+          pane.appendChild(row('dice.json', 'Your Dice settings in one file: use one made on the website, or save these to set up Dice the same way somewhere else.', files));
+          const i = D.sys.info, mac = i.platform === 'darwin';
+          pane.appendChild(row('Dice Workstation ' + esc(i.version), 'Running as ' + esc(i.user || 'you') + ' on ' + esc(i.host || 'this computer') + (mac ? ' (a Mac)' : '') + '. It uses your own files and Terminal, with your permissions, and nothing else.', null));
+          pane.appendChild(row('This computer\'s own settings', 'Wi-Fi, the screen, sound devices, the keyboard, the time zone, and restarting or shutting down are ' + (mac ? 'in the Mac\'s own System Settings, and its Apple menu' : 'in this computer\'s own settings') + '. Dice leaves them, and any rules this computer has, alone.', null));
+          return;
+        }
         pane.appendChild(row('dice.json', D.sys ? 'Your settings in one file: use one made on the website to change things now, or save this computer\'s to set up another the same way.' : 'Your settings in one file: save them, or use one made on the website. It also sets up a computer with DiceOS.', files));
         if (!D.sys) return;
         const box = h('<div class="spane" style="padding:0;gap:6px"><p class="muted">Asking this computer…</p></div>');
@@ -392,7 +406,7 @@
             if (v === 'off') D.toast({ icon: 'chart', c: '#3a9be8', title: 'Trying Full glass', text: 'If the screen stops or crawls in the next 20 seconds, DiceOS goes back to Smooth by itself.' });
             show('perf');
           }, 'perf:g')));
-        if (D.sys && !D.sys.info.emulated) {
+        if (D.sys && !D.sys.info.emulated && !D.ws) {
           // is the graphics chip really drawing? (A Raspberry Pi before DiceOS 2.11 had no drivers for it, so
           // the processor drew everything.) Prism gets what's missing by itself; this says how that's going.
           const chip = h('<div class="chipbox" aria-live="polite"><span class="b small">Checking…</span></div>');
@@ -592,8 +606,8 @@
         pane.appendChild(row('Restart the desktop', 'Reloads Dice without restarting the computer.', rs));
       },
       system() {
-        pane.appendChild(h('<h2>Power and updates</h2>'));
-        [['Restart', 'Starts the computer again.', 'restart', 'reboot'], ['Shut down', 'On a Pi, wait for the green light to stop blinking before unplugging.', 'power', 'shutdown']].forEach(([t, sub, ic, a]) => {
+        pane.appendChild(h('<h2>' + (D.ws ? 'Updates' : 'Power and updates') + '</h2>'));
+        (D.ws ? [] : [['Restart', 'Starts the computer again.', 'restart', 'reboot'], ['Shut down', 'On a Pi, wait for the green light to stop blinking before unplugging.', 'power', 'shutdown']]).forEach(([t, sub, ic, a]) => {
           const b = h('<button class="b small" data-nav data-key="sys:' + a + '">' + D.glyph(ic, 2) + t + '</button>'); b.onclick = () => D.sys.power(a); pane.appendChild(row(t, sub, b));
         });
         const up = h('<button class="b small" data-nav data-key="sys:update">' + D.glyph('restart', 2) + 'Check now</button>');
@@ -618,11 +632,17 @@
             ticking = setInterval(() => {
               if (!log.isConnected) return stop();
               // (while Prism restarts onto the new version it doesn't answer for a moment: keep asking)
-              D.sys.get('/api/update').then((r) => { said = (r.log || '').trim(); }, () => {}).then(() => { paint(); if (over.test(said)) stop(); });
+              D.sys.get('/api/update').then((r) => { said = (r.log || '').trim(); }, () => {}).then(() => {
+                paint();
+                if (!over.test(said)) return;
+                stop();
+                // (a Workstation's helper has moved onto the new one by now: this page follows it)
+                if (D.ws && /Done\./.test(said)) { D.toast({ icon: 'restart', c: '#4fc16b', title: 'Dice is up to date', text: 'Restarting Dice with the new one…' }); setTimeout(() => { if (D.saveSession) D.saveSession(); D.save(true); location.reload(); }, 2500); }
+              });
             }, 1500);
           }, () => { up.disabled = false; });
         };
-        pane.appendChild(row('Update DiceOS', 'DiceOS ' + esc(D.sys.info.version) + '. Gets the newest DiceOS from the website.', up));
+        pane.appendChild(row(D.ws ? 'Update Dice Workstation' : 'Update DiceOS', (D.ws ? 'Dice Workstation ' : 'DiceOS ') + esc(D.sys.info.version) + '. Gets the newest from the website' + (D.ws ? ' (pca keeps it up to date too).' : '.'), up));
         pane.appendChild(log);
         // something not working: a report of what DiceOS sees, to paste to whoever's helping (no passwords in it)
         const rep = h('<button class="b small" data-nav data-key="sys:report">' + D.glyph('help', 2) + 'Make a report</button>');
@@ -643,7 +663,7 @@
         };
         pane.appendChild(row('Something not working?', 'Makes a report of what DiceOS sees (versions, the screen, the graphics chip, and its recent errors), to paste to whoever is helping you. No passwords, keys, network names or addresses go in it.', rep));
         pane.appendChild(repBox);
-        pane.appendChild(row('Automatic updates', 'Checks once a week, and updates your apps from the Dice Store too.', sw(D.sys.settings.updates !== false, (v) => D.sys.saveSettings({ updates: v }), 'sys:auto', 'Automatic updates')));
+        if (!D.ws) pane.appendChild(row('Automatic updates', 'Checks once a week, and updates your apps from the Dice Store too.', sw(D.sys.settings.updates !== false, (v) => D.sys.saveSettings({ updates: v }), 'sys:auto', 'Automatic updates')));
       },
       about() {
         pane.appendChild(h('<h2>About</h2>'));

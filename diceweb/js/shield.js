@@ -59,7 +59,7 @@
   SH.system = () => (D.sys ? D.sys.get('/api/shield') : Promise.resolve(null));
   SH.systemSet = (b) => D.sys.post('/api/shield', b);
   // is there a Shield here at all?
-  SH.available = () => !!(D.sys || SH.here);
+  SH.available = () => !!((D.sys && !D.ws) || SH.here); // (not on a Workstation: it would change the computer's own DNS)
   // "kept out today", for Deuce's Today and Your week
   SH.today = async () => { const s = await SH.get(); return s ? s.today : null; };
 
@@ -87,7 +87,7 @@
 
   // ---- Settings, Shield --------------------------------------------------------------------
   D.moreSettings = D.moreSettings || [];
-  D.moreSettings.push({ id: 'shield', name: 'Shield', icon: 'shield', c: '#4b7bec', after: 'sound', pane: shieldPane });
+  D.moreSettings.push({ id: 'shield', name: 'Shield', icon: 'shield', c: '#4b7bec', after: 'sound', pane: shieldPane, when: () => !D.ws });
   async function shieldPane(pane, k) {
     const { row, sw } = k;
     pane.appendChild(h('<h2>Shield</h2>'));

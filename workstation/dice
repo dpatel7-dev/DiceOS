@@ -1,0 +1,191 @@
+#!/bin/sh
+# dice: opens Dice Workstation, the DiceOS desktop as an app on this computer (a Mac, or Linux).
+#
+#   dice             open it (and start its helper, if it isn't running)
+#   dice stop        stop its helper (your windows are saved for next time)
+#   dice restart     stop it, then open it again
+#   dice update      get the newest Dice Workstation
+#   dice status      is it running, and where
+#   dice uninstall   remove Dice Workstation (keeps its settings; your own files are never touched)
+#   dice --version
+#
+# It runs as you, with your permissions, and nothing else: no admin password, no changes to the
+# computer's settings, and nothing that gets around rules whoever looks after this computer has set.
+
+set -u
+
+ROOT="${DICE_WS_ROOT:-$HOME/.dice-workstation}"
+APP="$ROOT/app"
+SITE="${DICE_SITE:-$(cat "$ROOT/site" 2>/dev/null || echo https://djp7.pythonanywhere.com)}"
+GITHUB_INSTALL="https://raw.githubusercontent.com/dpatel7-dev/DiceOS/main/workstation/install.sh"
+ME=$(id -un)
+OS=$(uname -s)
+
+if [ -t 1 ]; then
+  B=$(printf '\033[1m'); D=$(printf '\033[2m'); G=$(printf '\033[32m'); R=$(printf '\033[31m'); N=$(printf '\033[0m')
+else
+  B=''; D=''; G=''; R=''; N=''
+fi
+say() { printf '%s\n' "  $*"; }
+fail() { printf '\n%s\n\n' "  ${R}Dice:${N} $*" >&2; exit 1; }
+
+version() { cat "$APP/VERSION" 2>/dev/null || echo '?'; }
+
+python_path() {
+  p=$(cat "$ROOT/python-path" 2>/dev/null || true)
+  if [ -n "$p" ] && [ -x "$p" ]; then printf '%s\n' "$p"; return; fi
+  [ -x "$ROOT/python/bin/python3" ] && { printf '%s\n' "$ROOT/python/bin/python3"; return; }
+  command -v python3 || true
+}
+
+# Whose Dice answers on a port: mine, someone else's on this computer, or nobody's.
+who_at() {
+  w=$(curl -fsS -m 2 "http://127.0.0.1:$1/healthz?who=1" 2>/dev/null) || { echo free; return; }
+  if [ "$w" = "$ME" ]; then echo mine; else echo other; fi
+}
+
+# The port: the one used last time, or the next free one (several people can use one Mac at once).
+find_port() {
+  PORT=$(cat "$ROOT/port" 2>/dev/null || echo 7171)
+  case "$PORT" in '' | *[!0-9]*) PORT=7171 ;; esac
+  n=0
+  while [ $n -lt 30 ]; do
+    case $(who_at "$PORT") in
+      mine) RUNNING=1; return 0 ;;
+      free) RUNNING=0; return 0 ;;
+    esac
+    PORT=$((PORT + 1)); n=$((n + 1))
+  done
+  fail "couldn't find a free port for Dice (7171 to 7200 are all taken)."
+}
+
+make_key() {
+  [ -s "$ROOT/key" ] && return 0
+  old=$(umask); umask 077
+  od -An -tx1 -N24 /dev/urandom | tr -d ' \n' >"$ROOT/key"
+  umask "$old"
+  chmod 600 "$ROOT/key"
+}
+
+start() {
+  find_port
+  [ "$RUNNING" = 1 ] && return 0
+  PY=$(python_path)
+  [ -n "$PY" ] || fail "Dice can't find its Python any more. Install it again:
+    curl -fsSL $SITE/workstation/install.sh | sh"
+  mkdir -p "$ROOT/logs"
+  make_key
+  log="$ROOT/logs/prism.log"
+  # (a log that never grows past about a megabyte)
+  if [ -f "$log" ] && [ "$(wc -c <"$log")" -gt 1000000 ]; then mv "$log" "$log.old"; fi
+  tries=0
+  while :; do
+    DICE_WORKSTATION=1 DICE_WS_ROOT="$ROOT" DICE_SITE="$SITE" nohup "$PY" "$APP/daemon/prism.py" --workstation \
+      --port "$PORT" --web "$APP/diceweb" --settings "$ROOT/settings.json" --key-file "$ROOT/key" \
+      >>"$log" 2>&1 </dev/null &
+    pid=$!
+    i=0
+    while [ $i -lt 60 ]; do
+      if [ "$(who_at "$PORT")" = mine ]; then
+        echo "$pid" >"$ROOT/pid"; echo "$PORT" >"$ROOT/port"; return 0
+      fi
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.25; i=$((i + 1))
+    done
+    kill "$pid" 2>/dev/null || true
+    tries=$((tries + 1))
+    [ $tries -lt 4 ] || fail "Dice's helper didn't start. What it said is in $log
+  (the last lines:)
+$(tail -n 8 "$log" 2>/dev/null | sed 's/^/    /')"
+    PORT=$((PORT + 1))  # (something else was using that port)
+  done
+}
+
+stop() {
+  pid=$(cat "$ROOT/pid" 2>/dev/null || true)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    i=0; while kill -0 "$pid" 2>/dev/null && [ $i -lt 20 ]; do sleep 0.2; i=$((i + 1)); done
+  fi
+  rm -f "$ROOT/pid"
+}
+
+# A one-time link into Dice: the key never goes in an address (other people on this computer can
+# see the programs running, and the addresses they were given).
+link() {
+  t=$(curl -fsS -m 4 --data-binary @"$ROOT/key" "http://127.0.0.1:$PORT/ws/ticket" 2>/dev/null) || t=''
+  printf 'http://127.0.0.1:%s/%s\n' "$PORT" "${t:+?ticket=$t}"
+}
+
+# Dice's own window: Chrome (or Edge, or Brave) as an app window, with this computer's own browser
+# settings and rules, or else the usual browser.
+show() {
+  url=$(link)
+  if [ "$OS" = Darwin ]; then
+    for b in "Google Chrome" "Microsoft Edge" "Brave Browser" "Chromium"; do
+      if open -Ra "$b" >/dev/null 2>&1; then
+        open -na "$b" --args --app="$url" && return 0
+      fi
+    done
+    open "$url" && return 0
+  else
+    for b in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge brave-browser; do
+      if command -v "$b" >/dev/null 2>&1; then
+        nohup "$b" --app="$url" >/dev/null 2>&1 </dev/null &
+        return 0
+      fi
+    done
+    command -v xdg-open >/dev/null 2>&1 && { xdg-open "$url" >/dev/null 2>&1 & return 0; }
+  fi
+  say "Open this in your browser:  ${B}$url${N}"
+  return 1
+}
+
+cmd=${1:-open}
+case "$cmd" in
+  open | window | full | '')
+    [ -f "$APP/daemon/prism.py" ] || fail "Dice Workstation isn't installed properly. Install it again:
+    curl -fsSL $SITE/workstation/install.sh | sh"
+    start
+    if show && [ -t 1 ]; then say "${G}Dice is open.${N} ${D}(dice stop closes its helper; the computer's own menu still does everything else)${N}"; fi
+    exit 0
+    ;;
+  stop | quit)
+    stop
+    say "Dice's helper is stopped. Your windows come back next time you type ${B}dice${N}."
+    ;;
+  restart)
+    stop
+    start
+    [ "${2:-}" = --quiet ] || show
+    ;;
+  status)
+    find_port
+    if [ "$RUNNING" = 1 ]; then say "Dice Workstation $(version) is running, at http://127.0.0.1:$PORT/"
+    else say "Dice Workstation $(version) is installed, and not running. Type ${B}dice${N} to open it."; fi
+    ;;
+  update)
+    s=$(curl -fsSL "$SITE/workstation/install.sh" 2>/dev/null) || {
+      say "The website didn't answer, so this comes from GitHub instead."
+      s=$(curl -fsSL "$GITHUB_INSTALL") || fail "couldn't reach the website or GitHub. Is the internet working?"
+    }
+    printf '%s\n' "$s" | DICE_WS_UPDATE=1 DICE_SITE="$SITE" sh
+    ;;
+  uninstall)
+    stop
+    launcher=$(cat "$ROOT/launcher" 2>/dev/null || true)
+    case "$launcher" in */dice) rm -f "$launcher" ;; esac
+    rm -rf "$HOME/Applications/Dice.app" "$ROOT/app" "$ROOT/python" "$ROOT/logs"
+    rm -f "$ROOT/launcher" "$ROOT/python-path" "$ROOT/port" "$ROOT/update.log"
+    say "${G}Dice Workstation is uninstalled.${N} ${D}(Your Dice settings are still in $ROOT, and your own files were never touched.)${N}"
+    ;;
+  -v | --version | version)
+    echo "Dice Workstation $(version)"
+    ;;
+  -h | --help | help)
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}/  /'
+    ;;
+  *)
+    fail "dice doesn't know \"$cmd\". Try:  dice   (or dice help)"
+    ;;
+esac

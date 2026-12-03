@@ -73,7 +73,7 @@
       b.onclick = () => { DM.close(); setTimeout(run, 60); };
       el.querySelector('.dm-own').appendChild(b);
     });
-    const power = D.sys ? [['lock', 'Lock', () => D.lock()], ['moon', 'Sleep', () => D.standby ? D.standby() : D.sleep()], ['restart', 'Restart', () => D.sys.power('reboot')], ['power', 'Shut down', () => D.sys.power('shutdown')]]
+    const power = D.sys ? [['lock', 'Lock', () => D.lock()], ['moon', 'Sleep', () => D.standby ? D.standby() : D.sleep()], ['restart', D.pw.reboot, () => D.sys.power('reboot')], ['power', D.pw.shutdown, () => D.sys.power('shutdown')]]
       : [['lock', 'Lock', () => D.lock()], ['moon', 'Sleep', () => D.sleep()], ['restart', 'Restart', () => D.restart()]];
     power.forEach(([ic, n, run]) => {
       const b = h('<button class="dm-pw" aria-label="' + n + '" title="' + n + '">' + D.glyph(ic, 2) + '</button>');

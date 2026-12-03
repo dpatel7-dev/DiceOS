@@ -35,7 +35,7 @@
       '-',
       { label: 'Lock screen', icon: 'lock', key: 'Super L', run: () => D.lock && D.lock() },
       { label: 'Sleep', icon: 'moon', run: () => D.sleep && D.sleep() },
-    ].concat(D.sys ? [{ label: 'Restart…', icon: 'loop', run: () => D.sys.power('reboot') }, { label: 'Shut down…', icon: 'power', run: () => D.sys.power('shutdown') }] : [{ label: 'Restart DiceWeb', icon: 'loop', run: () => D.restart() }]),
+    ].concat(D.sys ? [{ label: D.pw.reboot + '…', icon: 'loop', run: () => D.sys.power('reboot') }, { label: D.pw.shutdown + '…', icon: 'power', run: () => D.sys.power('shutdown') }] : [{ label: 'Restart DiceWeb', icon: 'loop', run: () => D.restart() }]),
     app: () => {
       const w = top();
       if (!w) return [{ label: 'Show all apps', icon: 'apps', key: 'M', run: () => Desk.toggleStart() }, { label: 'Widgets…', icon: 'dots', run: () => D.deskplus.gallery(innerWidth / 2, 120) }];
@@ -129,7 +129,7 @@
     });
     addEventListener('pointerdown', (e) => { if (!e.target.closest('.dmenu') && !e.target.closest('.mbar')) MB.el.querySelectorAll('.open').forEach((o) => o.classList.remove('open')); }, true);
     MB.el.querySelector('.mb-shield').onclick = () => D.launch('settings', { arg: 'shield' });
-    MB.el.querySelector('.mb-wifi').onclick = () => D.launch('settings', { arg: D.sys ? 'wifi' : 'you' });
+    MB.el.querySelector('.mb-wifi').onclick = () => D.launch('settings', { arg: D.sys && !D.ws ? 'wifi' : 'you' });
     MB.el.querySelector('.mb-vol').onclick = () => (D.qam.isOpen() ? D.qam.close() : D.qam.open('quick'));
     MB.el.querySelector('.mb-search').onclick = () => D.find.toggle();
     MB.el.querySelector('.mb-deuce').onclick = () => { const p = D.$('.dp-dock'); if (p) p.click(); else if (D.deuceAsk) D.deuceAsk(''); };

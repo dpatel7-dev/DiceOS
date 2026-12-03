@@ -6,7 +6,12 @@
   const Dice = window.Dice = { L, G, S, M, music: M, started: Date.now() };
   Dice.version = CATALOG.version;
   // on a computer running it (or in the emulator) this is DiceOS; in a browser tab, DiceWeb
-  Dice.brand = window.DICE_SYS ? 'DiceOS' : 'DiceWeb';
+  Dice.brand = window.DICE_SYS ? (window.DICE_SYS.workstation ? 'Dice Workstation' : 'DiceOS') : 'DiceWeb';
+  // Dice Workstation: the same desktop, as an app on someone else's computer (a school Mac): real files and
+  // Terminal, but Wi-Fi, power, apps and its updates belong to that computer, and its rules stand
+  Dice.ws = !!(window.DICE_SYS && window.DICE_SYS.workstation);
+  // the names of the power buttons (a Workstation restarts and quits itself, never the computer)
+  Dice.pw = Dice.ws ? { reboot: 'Restart Dice', shutdown: 'Quit Dice' } : { reboot: 'Restart', shutdown: 'Shut down' };
   Dice.desk = { on: false, action() {}, frame() {}, enter() {}, exit() {}, open() {} };
 
   // ---- Little helpers -------------------------------------------------------------
@@ -33,13 +38,15 @@
   Dice.emit = (e, d) => (events[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error(err); } });
   Dice.reduced = () => Dice.state.motion === 'less' || matchMedia('(prefers-reduced-motion: reduce)').matches;
   // The website's address, for install lines and links.
-  Dice.onSite = /^https?:$/.test(location.protocol) && /\/diceweb\b/.test(location.pathname);
+  Dice.onSite = /^https?:$/.test(location.protocol) && (/\/diceweb\b/.test(location.pathname) || !!window.DICE_PLANNER);
   Dice.origin = Dice.onSite ? location.origin : CATALOG.site;
 
   // ---- What DiceWeb remembers ------------------------------------------------------
   // the emulator on the website keeps its own pretend computer, apart from your DiceWeb; so does
   // set-up mode (diceweb/?setup=1, from the DiceOS page's Make it yours: js/setupmode.js)
   Dice.setupMode = !window.DICE_SYS && /[?&]setup=1(&|$)/.test(location.search);
+  // the planner page (the website's /planner): Axiom on its own, for anyone with a browser (js/planner.js)
+  Dice.plannerPage = !window.DICE_SYS && (!!window.DICE_PLANNER || /[?&]planner=1(&|$)/.test(location.search));
   const KEY = window.DICE_SYS && window.DICE_SYS.emulated ? 'diceweb-emu' : Dice.setupMode ? 'diceweb-setup' : 'diceweb';
   Dice.stateKey = KEY; // (Axiom keeps calendars you bring in next to it, under its own key)
   const DEFAULTS = {

@@ -2005,5 +2005,104 @@ class BrainTest(unittest.TestCase):
         self.assertTrue(prism.is_private_url('http://10.0.0.5/admin'))
 
 
+class WorkstationTest(unittest.TestCase):
+    """Dice Workstation: the same desktop, as an app on a computer that isn't running DiceOS (a school Mac).
+    It never touches the computer itself, and only its owner can open it."""
+
+    def setUp(self):
+        os.environ['DICE_USER'] = __import__('pwd').getpwuid(os.getuid()).pw_name
+        self.tmp = tempfile.mkdtemp()
+        self.web = os.path.join(self.tmp, 'web')
+        os.makedirs(self.web)
+        with open(os.path.join(self.web, 'index.html'), 'w') as f:
+            f.write('<!doctype html><html><head><title>t</title></head><body>hi</body></html>')
+        self.was = (prism.WORKSTATION, prism.WS_KEY)
+        prism.WORKSTATION, prism.WS_KEY = True, 'k3y-only-mine'
+        self.srv = prism.make_server(0, self.web, os.path.join(self.tmp, 'settings.json'))
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        prism.WORKSTATION, prism.WS_KEY = self.was
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def get(self, path, cookie=None):
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        h = {'Host': '127.0.0.1:%d' % self.port}
+        if cookie:
+            h['Cookie'] = cookie
+        c.request('GET', path, headers=h)
+        r = c.getresponse()
+        out = r.read()
+        c.close()
+        return r.status, dict(r.getheaders()), out
+
+    def post(self, path, body, origin=None):
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        h = {'Host': '127.0.0.1:%d' % self.port}
+        if origin:
+            h['Origin'] = origin
+        c.request('POST', path, body=body.encode(), headers=h)
+        r = c.getresponse()
+        out = r.read().decode()
+        c.close()
+        return r.status, out
+
+    def test_only_its_owner_gets_in(self):
+        code, _, out = self.get('/')
+        self.assertEqual(code, 403)
+        self.assertNotIn(prism.TOKEN.encode(), out)
+        self.assertIn(b'Open Dice from your own account', out)
+        code, _, out = self.get('/?ticket=made-up')
+        self.assertEqual(code, 403)
+        self.assertEqual(self.post('/ws/ticket', 'wrong')[0], 403)
+        self.assertEqual(self.post('/ws/ticket', 'k3y-only-mine', origin='https://evil.example')[0], 403)
+        code, ticket = self.post('/ws/ticket', 'k3y-only-mine\n')
+        self.assertEqual(code, 200)
+        code, hd, _ = self.get('/?ticket=' + ticket)
+        self.assertEqual((code, hd.get('Location')), (302, '/'))
+        self.assertEqual(self.get('/?ticket=' + ticket)[0], 403, 'a ticket is good once')
+        self.assertIn('HttpOnly', hd.get('Set-Cookie', ''))
+        self.assertIn('SameSite=Strict', hd.get('Set-Cookie', ''))
+        code, _, out = self.get('/', cookie='other=1; dicews=k3y-only-mine')
+        self.assertEqual(code, 200)
+        self.assertIn(prism.TOKEN.encode(), out)
+        self.assertIn(b'"workstation": true', out)
+        code, _, out = self.get('/healthz?who=1')
+        self.assertEqual((code, out.decode()), (200, prism.desktop_user()))
+
+    def test_its_version_is_diceos_version(self):
+        # (pca reads workstation/package.json on GitHub to know the newest)
+        with open(os.path.join(prism.ROOT, 'workstation', 'package.json')) as f:
+            self.assertEqual(json.load(f)['version'], prism.VERSION)
+
+    def test_leaves_the_computer_alone(self):
+        sysm = self.srv.system
+        for a in ('reboot', 'shutdown'):
+            r = sysm.power(a)
+            self.assertFalse(r['ok'])
+            self.assertIn('its own menu', r['error'])
+        self.assertEqual(sysm.power('restart-desktop'), {'ok': True, 'reload': True})
+        for path in ('/api/wifi', '/api/device', '/api/password', '/api/apps', '/api/shield'):
+            c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+            c.request('POST', path, body=b'{"ssid": "x", "computer": "y", "password": "z"}', headers={'Host': '127.0.0.1:%d' % self.port, 'X-Dice': prism.TOKEN})
+            r = json.loads(c.getresponse().read())
+            self.assertFalse(r['ok'], path)
+            self.assertIn('leaves this computer', r['error'])
+            c.close()
+        opened = []
+        real = prism.subprocess.Popen
+        prism.subprocess.Popen = lambda cmd, **k: opened.append(cmd)
+        try:
+            self.assertTrue(sysm.open_url('https://example.com/').get('outside'))
+            self.assertTrue(sysm.lens('https://example.org/').get('outside'))
+        finally:
+            prism.subprocess.Popen = real
+        self.assertEqual([c[-1] for c in opened], ['https://example.com/', 'https://example.org/'])
+        self.assertIn(opened[0][0], ('open', 'xdg-open'))
+
+
 if __name__ == '__main__':
     unittest.main()

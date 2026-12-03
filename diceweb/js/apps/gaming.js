@@ -48,7 +48,7 @@
   };
 
   D.register({ id: 'gaming', mount(root, ctx) {
-    const tv = ctx.mode === 'run', os = !!D.sys;
+    const tv = ctx.mode === 'run', os = !!D.sys && !D.ws; // (a Workstation plays in the computer's own browser)
     root.classList.add('dg');
     root.classList.toggle('dg-tv', tv);
     root.innerHTML = '<div class="dg-glow" aria-hidden="true"></div><div class="dg-in" data-scroll="30"></div>';

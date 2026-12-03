@@ -103,7 +103,7 @@
   const S = D.store = {};
   S.page = function (mode, startTab) {
     const tv = mode === 'tv';
-    const root = h('<div class="sto' + (tv ? ' sto-tv' : '') + '"><header class="sto-head"><div><h1>Store</h1><p class="muted">Real apps for DiceOS, websites as apps, and Dhruv\'s own apps.</p></div>' +
+    const root = h('<div class="sto' + (tv ? ' sto-tv' : '') + '"><header class="sto-head"><div><h1>Store</h1><p class="muted">' + (D.ws ? 'Websites as apps, and Dhruv\'s own apps. (Real apps come from this computer.)' : 'Real apps for DiceOS, websites as apps, and Dhruv\'s own apps.') + '</p></div>' +
       '<div class="seg sto-tabs" role="tablist" data-row><button data-nav data-key="sto:t:apps" role="tab">Apps</button><button data-nav data-key="sto:t:web" role="tab">Web apps</button><button data-nav data-key="sto:t:suite" role="tab">Dhruv\'s apps</button></div></header><div class="sto-body"></div></div>');
     const body = root.querySelector('.sto-body');
     let tab = startTab || (D.sys && !D.sys.info.emulated ? 'apps' : D.sys ? 'apps' : 'web'), poll = 0, q = '', cat = '', alive = true;
@@ -141,6 +141,13 @@
         body.appendChild(h('<div class="sto-hero glass"><div><h2>Apps to install</h2><p>Pick the apps you want on your DiceOS. It installs them by itself the first time it\'s online (a Pi only gets the ones Flathub makes for it: Steam, Spotify and Discord are PC only). Pick one again to take it off.</p></div></div>'));
         PICKS.forEach(([title, list]) => body.appendChild(section(title, '', grid(list.map(([id, name, summary]) => card({ id: 'fp:' + id, app: id, name, summary, kind: 'real' },
           [[picked.has(id) ? '\u2713 On the list' : 'Install it', picked.has(id) ? 'on' : 'go', () => { D.setup.toggleApp(id); keepFocus(appsTab); }, 'sto:pick:' + id]]))))));
+        return;
+      }
+      if (D.ws) {
+        body.innerHTML = '';
+        body.appendChild(h('<div class="sto-hero glass"><div><h2>Apps come from this computer</h2><p>Dice Workstation runs on a computer that has its own apps, and its own rules about installing them. Get apps the way it allows (the Mac\'s App Store, or your school\'s Self Service), and open them from its Dock. Here, add any website as an app, and use Dhruv\'s apps (in Terminal).</p></div>' +
+          '<div class="sto-hero-acts"><button class="b go" data-nav data-key="sto:toweb">Web apps</button></div></div>'));
+        body.querySelector('[data-key="sto:toweb"]').onclick = () => show('web');
         return;
       }
       if (!D.sys) {

@@ -42,6 +42,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+# Dice Workstation: this same desktop as an app on a computer that isn't running DiceOS (a Mac at school,
+# say), started by the `dice` command (workstation/). It runs as you, never as root, keeps to your own
+# home folder, and leaves the computer's own settings (Wi-Fi, power, apps, updates of the system) to the
+# computer: links open in its own browser, and nothing goes round what its administrator has set.
+WORKSTATION = os.environ.get('DICE_WORKSTATION') == '1'
+# Dice Workstation's own key (in ~/.dice-workstation/key, only its owner can read it): the desktop page,
+# with its token, only opens for someone who has it. On a Mac that several people use at once, the others
+# can reach 127.0.0.1 too, and they shouldn't get into your Dice (or your files).
+WS_KEY = ''
+# what a Workstation never does: these change the computer itself (its Wi-Fi, name, DNS, drivers, installed
+# programs, password, screen), which is its own business, and its rules'
+WS_HANDS_OFF = {'/api/wifi', '/api/bluetooth', '/api/brightness', '/api/shield', '/api/gpu', '/api/windows', '/api/apps', '/api/cec',
+                '/api/device', '/api/kvm', '/api/tuner', '/api/voice', '/api/games', '/api/brain', '/api/remote', '/api/password', '/api/ha'}
+WS_TICKETS = {}  # one-time tickets for the launcher's link (a key in an address would show in the list of programs)
 
 
 def _version():
@@ -175,6 +189,8 @@ UPDATE_UNITS = ('dice-update-now.service', 'dice-update.service')
 
 
 def update_log():
+    if WORKSTATION:
+        return os.path.join(os.environ.get('DICE_WS_ROOT') or os.path.expanduser('~/.dice-workstation'), 'update.log')
     return '/var/log/dice-update.log' if os.getuid() == 0 else os.path.expanduser('~/.dice-update.log')
 
 
@@ -249,6 +265,9 @@ def ha_call(settings_path, b):
 
 def model():
     """What the computer is: the Pi's own name for itself, or a PC's maker and model."""
+    if sys.platform == 'darwin':
+        code, out = run(['sysctl', '-n', 'hw.model'], timeout=4)
+        return 'Mac' + (' (%s)' % out.strip() if code == 0 and out.strip() else '')
     pi = read('/proc/device-tree/model').strip('\x00 \n')
     if pi:
         return pi
@@ -2230,6 +2249,16 @@ class System:
         return round(int(t) / 1000, 1) if t.isdigit() else None
 
     def mem(self):
+        if sys.platform == 'darwin':
+            code, out = run(['sysctl', '-n', 'hw.memsize'], timeout=4)
+            _, vm = run(['vm_stat'], timeout=4)
+            try:
+                total = int(out.strip())
+                page = int(re.search(r'page size of (\d+)', vm).group(1))
+                free = sum(int(re.search(r'%s:\s+(\d+)' % k, vm).group(1)) for k in ('Pages free', 'Pages inactive', 'Pages speculative'))
+                return {'total': total, 'used': max(0, total - free * page)}
+            except (ValueError, AttributeError):
+                return None
         info = {}
         for line in read('/proc/meminfo').splitlines():
             k, _, v = line.partition(':')
@@ -2251,6 +2280,10 @@ class System:
             return None
 
     def battery(self):
+        if sys.platform == 'darwin':
+            code, out = run(['pmset', '-g', 'batt'], timeout=4)
+            m = re.search(r'(\d+)%;\s*(\w+)', out or '')
+            return {'level': int(m.group(1)) / 100, 'charging': m.group(2) in ('charging', 'charged', 'finishing')} if code == 0 and m else None
         for b in sorted(os.listdir('/sys/class/power_supply')) if os.path.isdir('/sys/class/power_supply') else []:
             cap = read('/sys/class/power_supply/%s/capacity' % b).strip()
             if cap.isdigit():
@@ -2334,6 +2367,10 @@ class System:
 
     # -- sound (PipeWire, else ALSA) --
     def volume(self):
+        if sys.platform == 'darwin':
+            code, out = run(['osascript', '-e', 'get volume settings'], timeout=4)
+            m = re.search(r'output volume:(\d+).*output muted:(\w+)', out or '')
+            return {'level': int(m.group(1)) / 100, 'muted': m.group(2) == 'true'} if code == 0 and m else None
         user = desktop_user()
         if has('wpctl'):
             code, out = run(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@'], user=user, env=user_env(user) if user != 'root' else None, timeout=4)
@@ -2348,6 +2385,12 @@ class System:
         return None
 
     def set_volume(self, level=None, muted=None):
+        if sys.platform == 'darwin':
+            if level is not None:
+                run(['osascript', '-e', 'set volume output volume %d' % round(max(0, min(1, float(level))) * 100)], timeout=4)
+            if muted is not None:
+                run(['osascript', '-e', 'set volume output muted %s' % ('true' if muted else 'false')], timeout=4)
+            return {'ok': True, 'volume': self.volume()}
         user = desktop_user()
         if has('wpctl'):
             env = user_env(user) if user != 'root' else None
@@ -2409,6 +2452,15 @@ class System:
             return False
 
     def power(self, action):
+        if WORKSTATION:
+            # the computer is someone else's to switch off (its own menu does that): Dice only reloads itself
+            if action in ('restart-desktop', 'standby', 'wake'):
+                return {'ok': True, 'reload': action == 'restart-desktop'}
+            if action == 'quit':
+                # Quit Dice: the helper stops (just after this answer), and the window closes itself
+                threading.Thread(target=lambda: (time.sleep(0.6), os._exit(0)), daemon=True).start()
+                return {'ok': True, 'quit': True}
+            return {'ok': False, 'error': 'Dice Workstation doesn\'t restart or switch off the computer: its own menu does that.'}
         # standby: what a TV calls off. The screen goes dark and the TV turns off (over HDMI), but
         # DiceOS keeps running, so the remote's power button (or the TV turning on) brings it back.
         # After a real shut down, only the Pi's own button (or unplugging it) can.
@@ -2440,9 +2492,19 @@ class System:
         return shutil.which('chromium') or shutil.which('chromium-browser'), user, env, env.get('HOME', '/tmp')
 
     # -- Lens, the web browser --
+    def outside(self, url):
+        """A Workstation: the computer's own way of opening an address (its own browser)."""
+        opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
+        if not has(opener):
+            return {'ok': False, 'error': 'This computer has no way to open web addresses here.'}
+        subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return {'ok': True, 'outside': True}
+
     def lens(self, url=None):
         """Open Lens on top of Dice (at url, in a new tab, if given). If it's open already, the
         address goes to it as a new tab, straight away."""
+        if WORKSTATION:
+            return self.outside(url or 'https://duckduckgo.com/') if not url or re.match(r'^https?://', url) else {'ok': False, 'error': 'Only web addresses (http or https) open.'}
         if url is not None and not re.match(r'^https?://', url or ''):
             return {'ok': False, 'error': 'Only web addresses (http or https) open in Lens.'}
         browser, user, env, home = self.chromium()
@@ -2468,6 +2530,8 @@ class System:
         service), or full screen as a TV app (Netflix, YouTube TV, DAZN…)."""
         if not re.match(r'^https?://', url or ''):
             return {'ok': False, 'error': 'Only web addresses (http or https) can be opened.'}
+        if WORKSTATION:
+            return self.outside(url)
         if not app and not full:
             return self.lens(url)
         browser, user, env, home = self.chromium()
@@ -2569,6 +2633,18 @@ class System:
 
     # -- updates --
     def update(self, systemd=None):
+        if WORKSTATION:
+            # the same line that installed it, again (it updates in place, then starts the new one)
+            site = os.environ.get('DICE_SITE', 'https://djp7.pythonanywhere.com').rstrip('/')
+            log = update_log()
+            with open(log, 'w') as f:
+                f.write('Looking for a newer Dice Workstation...\n')
+                f.flush()
+                # (from the website, or from GitHub if the website doesn't answer; downloaded whole before it runs)
+                subprocess.Popen(['/bin/sh', '-c', 's=$(curl -fsSL "$0/workstation/install.sh") || s=$(curl -fsSL "$1") || { echo "Couldn\'t reach the website or GitHub. Is the internet working?"; exit 1; }; '
+                                  'printf \'%s\\n\' "$s" | DICE_WS_UPDATE=1 DICE_SITE="$0" sh', site, 'https://raw.githubusercontent.com/dpatel7-dev/DiceOS/main/workstation/install.sh'],
+                                 stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+            return {'ok': True}
         tool = os.path.join(ROOT, 'bin', 'dice-update')
         if not os.path.exists(tool):
             return {'ok': False, 'error': 'The updater is missing.'}
@@ -3260,7 +3336,7 @@ class Files:
     def __init__(self, user):
         self.user = user
         self.home = os.path.realpath(pwd.getpwnam(user).pw_dir) if user != 'root' or os.getuid() == 0 else os.path.expanduser('~')
-        self.roots = [self.home, '/media', '/mnt']
+        self.roots = [self.home, '/media', '/mnt', '/Volumes']
 
     def resolve(self, path):
         path = (path or '~').strip()
@@ -4209,6 +4285,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         path, q = url.path, dict(urllib.parse.parse_qsl(url.query))
         if path == '/healthz':
+            if q.get('who') and WORKSTATION:
+                # (dice, the Workstation's launcher: is this mine, or another person's on this computer?)
+                return self.send(200, desktop_user(), 'text/plain')
             if q.get('desk'):
                 # for dice-keepup: how long since the desktop last said it's up, and last said it had drawn
                 return self.send(200, self.server.desk_ages())
@@ -4220,9 +4299,26 @@ class Handler(BaseHTTPRequestHandler):
                 return self.link_input(q)
             if not self.trusted():
                 return self.fail(403, 'Not allowed.')
-            return self.api_get(path, q)
+            try:
+                return self.api_get(path, q)
+            except Exception as e:  # noqa: BLE001 - say what went wrong, and keep going
+                return self.fail(500, 'That didn\'t work here: %s' % (str(e).split('] ')[-1] or type(e).__name__))
         if not self.local_host():
             return self.fail(403, 'Not allowed.')
+        if WS_KEY and path in ('', '/', '/index.html') and not (q.get('lens') == '1' or q.get('serene') == '1'):
+            got, now = q.get('ticket') or '', time.time()
+            for t in [t for t, until in list(WS_TICKETS.items()) if until < now]:
+                WS_TICKETS.pop(t, None)
+            if got and WS_TICKETS.pop(got, 0) > now:
+                # the launcher's link (good once, for two minutes): remember the key in a cookie that only
+                # this page's own server gets, and drop the ticket from the address
+                return self.send(302, b'', 'text/plain', {'Location': '/', 'Set-Cookie': 'dicews=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000' % WS_KEY})
+            jar = dict(c.strip().split('=', 1) for c in (self.headers.get('Cookie') or '').split(';') if '=' in c)
+            if not secrets.compare_digest(jar.get('dicews', ''), WS_KEY):
+                page = ('<!doctype html><meta charset="utf-8"><title>Dice Workstation</title><body style="margin:0;display:grid;place-items:center;min-height:100vh;'
+                        'background:#f1f0ec;color:#111113;font:500 17px/1.5 system-ui,sans-serif;text-align:center"><div><b style="font-size:24px">Open Dice from your own account</b>'
+                        '<br>Type <code>dice</code> in Terminal (or open Dice from Applications). This one belongs to someone else, or its link is old.</div>')
+                return self.send(403, page, 'text/html; charset=utf-8')
         return self.static(path, q.get('lens') == '1' or q.get('serene') == '1')
 
     def do_POST(self):
@@ -4231,6 +4327,13 @@ class Handler(BaseHTTPRequestHandler):
         # dice-open (a link from another app) has its own small secret, good for this one thing
         if path == '/api/browse' and self.local_host() and not self.headers.get('Origin') and secrets.compare_digest(self.headers.get('X-Dice-Open') or '', OPEN_TOKEN):
             return self.send(200, self.server.system.browse(self.json_body().get('url')))
+        if path == '/ws/ticket' and WS_KEY and self.local_host() and not self.headers.get('Origin'):
+            # dice (the launcher) shows it has the key, and gets a ticket to open the desktop with, once
+            if not secrets.compare_digest(self.body(4096).decode('utf-8', 'replace').strip(), WS_KEY):
+                return self.fail(403, 'Not allowed.')
+            t = secrets.token_urlsafe(18)
+            WS_TICKETS[t] = time.time() + 120
+            return self.send(200, t, 'text/plain')
         if not path.startswith('/api/') or not self.trusted():
             return self.fail(403, 'Not allowed.')
         if path == '/api/desk/beat':
@@ -4241,6 +4344,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_post(path, q)
         except (PermissionError, FileExistsError, FileNotFoundError, IsADirectoryError, NotADirectoryError, ValueError) as e:
             return self.fail(400, str(e).split('] ')[-1])
+        except Exception as e:  # noqa: BLE001 - say what went wrong, and keep going
+            return self.fail(500, 'That didn\'t work here: %s' % (str(e).split('] ')[-1] or type(e).__name__))
 
     # -- the desktop's files --
     def static(self, path, lens=False):
@@ -4265,7 +4370,8 @@ class Handler(BaseHTTPRequestHandler):
         elif top:
             settings = public_settings(self.server.settings_path)
             tag = '<script>window.DICE_SYS=%s;</script>' % json.dumps({'token': TOKEN, 'version': VERSION, 'settings': settings,
-                                                                        'user': desktop_user(), 'host': socket.gethostname()}).replace('</', '<\\/')
+                                                                        'user': desktop_user(), 'host': socket.gethostname(),
+                                                                        'workstation': WORKSTATION, 'platform': sys.platform}).replace('</', '<\\/')
             data = data.replace(b'<head>', b'<head>' + tag.encode(), 1)
         if ctype.startswith('text/') or ctype in ('application/javascript', 'application/json'):
             ctype += '; charset=utf-8'
@@ -4365,6 +4471,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_post(self, path, q):
         sysm = self.server.system
+        if WORKSTATION and path in WS_HANDS_OFF:
+            # Dice Workstation is an app on someone else's computer: it never changes the computer itself
+            try:
+                self.body()
+            except ValueError:
+                pass
+            return self.send(200, {'ok': False, 'error': 'Dice Workstation leaves this computer\'s own settings alone: change that in its own settings.'})
         if path == '/api/file':  # the body is the file itself
             try:
                 mtime = float(q['mtime']) if q.get('mtime') else None
@@ -4898,7 +5011,15 @@ def main(argv=None):
     ap.add_argument('--web', default=os.environ.get('DICE_WEB', DEFAULTS['web']), help='the DiceWeb folder to serve')
     ap.add_argument('--settings', default=os.environ.get('DICE_SETTINGS', DEFAULTS['settings']))
     ap.add_argument('--verbose', action='store_true')
+    ap.add_argument('--workstation', action='store_true', help='Dice Workstation: as an app, on a computer that isn\'t running DiceOS')
+    ap.add_argument('--key-file', help='Dice Workstation: the file with its key (the desktop only opens with it)')
     a = ap.parse_args(argv)
+    if a.workstation:
+        global WORKSTATION, WS_KEY
+        WORKSTATION = True
+        if a.key_file:
+            with open(a.key_file) as f:
+                WS_KEY = f.read().strip()
     if hasattr(os, 'geteuid') and os.geteuid() == 0 and os.path.isdir('/etc/systemd'):
         ensure_system_files()
     srv = make_server(a.port, a.web, a.settings, a.verbose)
@@ -4913,7 +5034,7 @@ def main(argv=None):
             srv.system.graphics.keep_fixing()  # the graphics chip's drivers, if they're missing
         threading.Thread(target=setting_up, daemon=True).start()
     keep_watchdog(a.port)
-    print('prism %s: the DiceOS desktop is at http://127.0.0.1:%d/' % (VERSION, a.port), flush=True)
+    print('prism %s: the %s is at http://127.0.0.1:%d/' % (VERSION, 'Dice Workstation' if WORKSTATION else 'DiceOS desktop', a.port), flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
