@@ -34,7 +34,11 @@
   Hero.draw = function (now, force) {
     if (!Hero.world || (Hero.paused && !force)) return;
     const still = D.reduced();
-    if (!force && (still || now - Hero.last < 1000 / (D.busy && D.busy() ? 6 : Math.min(D.state.looks === 'traced' ? 30 : 20, D.state.fps || 60)) - 2)) return;
+    // (Smooth: moving only while the computer has frames to spare, otherwise a still picture brought up
+    // to date once a minute; see D.prefs.spare)
+    const lite = document.documentElement.classList.contains('lite'), moving = !lite || (D.prefs && D.prefs.spare(now));
+    if (!force && !moving && !still && now - Hero.last > 60000) force = true;
+    if (!force && (still || !moving || (D.busy && D.busy() && lite) || now - Hero.last < 1000 / (D.busy && D.busy() ? 6 : Math.min(30, D.state.fps || 60)) - 2)) return;
     Hero.last = now;
     Hero.world.draw(hg, now / 1000, still);
   };

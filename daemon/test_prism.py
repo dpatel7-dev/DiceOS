@@ -939,6 +939,80 @@ class WatchdogTest(unittest.TestCase):
         self.assertIn('StartLimitIntervalSec=0', unit)
 
 
+class GraphicsTest(unittest.TestCase):
+    """The graphics chip: is it drawing, and if not, Prism gets what's missing."""
+    def machine(self, nodes=('card1', 'renderD128'), driver='v3d', drivers=True):
+        d = tempfile.mkdtemp()
+        dev, drm, lib = (os.path.join(d, x) for x in ('dev', 'drm', 'lib'))
+        os.makedirs(dev)
+        for n in nodes:
+            open(os.path.join(dev, n), 'w').close()
+            os.makedirs(os.path.join(drm, n, 'device'))
+            os.symlink('/sys/bus/platform/drivers/' + driver, os.path.join(drm, n, 'device', 'driver'))
+        os.makedirs(os.path.join(lib, 'aarch64-linux-gnu', 'dri'))
+        if drivers:
+            open(os.path.join(lib, 'aarch64-linux-gnu', 'dri', 'v3d_dri.so'), 'w').close()
+        return dict(dev=dev, drm=drm, libs=(lib,))
+
+    def test_is_it_drawing(self):
+        st = prism.gpu_check(**self.machine())
+        self.assertTrue(st['ok'])
+        self.assertEqual(st['driver'], 'v3d')
+        st = prism.gpu_check(**self.machine(drivers=False))      # a Pi before 2.11: no Mesa
+        self.assertEqual((st['ok'], st['why']), (False, 'no-drivers'))
+        self.assertIn('processor draws everything', st['text'])
+        self.assertEqual(prism.gpu_check(**self.machine(nodes=()))['why'], 'no-chip')
+        self.assertEqual(prism.gpu_check(**self.machine(nodes=('card0',)))['why'], 'no-render')
+        # newer Mesa keeps its drivers in libgallium
+        m = self.machine(drivers=False)
+        open(os.path.join(m['libs'][0], 'aarch64-linux-gnu', 'libgallium-25.0.so'), 'w').close()
+        self.assertTrue(prism.gpu_check(**m)['ok'])
+
+    def test_which_are_missing(self):
+        have = {'libgbm1'}
+        known = {'libgl1-mesa-dri', 'libgbm1', 'labwc'}
+        fake = lambda cmd, **kw: (0 if (cmd[0] == 'dpkg' and cmd[-1] in have) or (cmd[0] == 'apt-cache' and cmd[-1] in known) else 1, '')  # noqa: E731
+        self.assertEqual(prism.missing_packages(('libgl1-mesa-dri', 'libgbm1', 'nonesuch', 'labwc'), fake), ['libgl1-mesa-dri', 'labwc'])
+
+    def test_gets_the_drivers_then_asks_for_a_restart(self):
+        pushed, calls = [], []
+        g = prism.Graphics(pushed.append, log=os.path.join(tempfile.mkdtemp(), 'packages.log'))
+        real = (prism.gpu_check, prism.missing_packages, prism.subprocess.call)
+        prism.gpu_check = lambda **kw: {'ok': False, 'why': 'no-drivers', 'access': True, 'text': ''}
+        prism.missing_packages = lambda names, run_=None: [n for n in names if n in ('libgl1-mesa-dri', 'labwc')]
+        prism.subprocess.call = lambda cmd, **kw: (calls.append(cmd), 0)[1]
+        try:
+            g.fix(wait=True)
+        finally:
+            prism.gpu_check, prism.missing_packages, prism.subprocess.call = real
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][-2:], ['libgl1-mesa-dri', 'labwc'])
+        self.assertIn('DPkg::Lock::Timeout=600', calls[0])            # waits for an update that's going
+        self.assertEqual(pushed, [{'restart': 'graphics', 'got': ['libgl1-mesa-dri', 'labwc']}])
+        self.assertTrue(g.state['restart'])
+        self.assertFalse(g.state['busy'])
+        # offline: it says so, and tries again later (no restart asked for)
+        pushed.clear()
+        prism.gpu_check = lambda **kw: {'ok': False, 'why': 'no-drivers', 'access': True, 'text': ''}
+        prism.missing_packages = lambda names, run_=None: ['libgl1-mesa-dri']
+        prism.subprocess.call = lambda cmd, **kw: 100
+        g2 = prism.Graphics(pushed.append, log=os.path.join(tempfile.mkdtemp(), 'packages.log'))
+        try:
+            g2.fix(wait=True)
+        finally:
+            prism.gpu_check, prism.missing_packages, prism.subprocess.call = real
+        self.assertIn('online', g2.state['error'])
+        self.assertEqual(pushed, [])
+
+    def test_setup_and_updates_bring_them_to_a_pi_too(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+        install, update = prism.read(os.path.join(root, 'install.sh')), prism.read(os.path.join(root, 'bin', 'dice-update'))
+        line = next(l for l in install.splitlines() if 'libgl1-mesa-dri' in l)
+        self.assertFalse(line.startswith(' '))                           # not only inside "if it's a PC"
+        self.assertIn('libgl1-mesa-dri', update)
+        self.assertIn('labwc', update)
+
+
 class LensTest(unittest.TestCase):
     """Lens, DiceOS's web browser: Chromium on top of Dice, with sure ways back."""
     REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -1054,6 +1128,14 @@ class LensTest(unittest.TestCase):
         with open(os.path.join(self.REPO, 'lens-theme', 'manifest.json')) as f:
             self.assertIn('theme', json.load(f))
         self.assertFalse(os.path.exists(os.path.join(self.REPO, 'serenetab-theme')))
+
+    def test_shield_never_blocks_signing_in(self):
+        # Google and Microsoft accounts (and Apple's) sign in through these: nothing in Shield's list may cover them
+        listed = [l.strip().lower() for l in prism.read(os.path.join(self.REPO, 'shield', 'domains.txt')).splitlines() if l.strip() and not l.startswith('#')]
+        for host in ('accounts.google.com', 'apis.google.com', 'ssl.gstatic.com', 'www.gstatic.com', 'accounts.youtube.com', 'myaccount.google.com',
+                     'login.microsoftonline.com', 'login.live.com', 'account.live.com', 'account.microsoft.com', 'login.windows.net',
+                     'aadcdn.msauth.net', 'aadcdn.msftauth.net', 'logincdn.msftauth.net', 'acctcdn.msauth.net', 'appleid.apple.com'):
+            self.assertFalse([d for d in listed if host == d or host.endswith('.' + d)], host)
 
     def test_windows_draw_their_own_close_button(self):
         with open(os.path.join(self.REPO, 'system', 'dice-session@.service')) as f:

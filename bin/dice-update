@@ -63,7 +63,7 @@ done
 if [ "$UNITS" = 1 ]; then systemctl daemon-reload || true; fi
 # helpers newer DiceOS uses, for computers installed before them (quietly, best effort)
 MISSING=""
-for p in flatpak xwayland wlopm mpv speech-dispatcher espeak-ng python3-venv cec-utils alsa-utils libwidevinecdm0 ddcutil zstd ethtool; do
+for p in libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 mesa-vulkan-drivers labwc flatpak xwayland wlopm mpv speech-dispatcher espeak-ng python3-venv cec-utils alsa-utils libwidevinecdm0 ddcutil zstd ethtool; do
   dpkg -s "$p" >/dev/null 2>&1 || { apt-cache show "$p" >/dev/null 2>&1 && MISSING="$MISSING $p"; }
 done
 [ -f /etc/modules-load.d/dice-i2c.conf ] || { echo i2c-dev > /etc/modules-load.d/dice-i2c.conf; modprobe i2c-dev 2>/dev/null || true; }

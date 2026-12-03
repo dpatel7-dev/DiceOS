@@ -1133,6 +1133,152 @@ def write_open_token(user, path='/run/dice/open-token'):
         return False
 
 
+# ---------------------------------------------------------------------------
+# The graphics chip. A Raspberry Pi's (v3d) only draws with Mesa's drivers, and before 2.11 DiceOS
+# on a Pi never got them (only PCs did): everything, the desktop and every game, was drawn by the
+# processor (the desktop at 7 frames a second, games at 3, typing that stuck). Prism checks, and gets
+# what's missing by itself; the next start uses them.
+GRAPHICS_PKGS = ('libgl1-mesa-dri', 'libegl-mesa0', 'libgles2', 'libgbm1', 'mesa-vulkan-drivers')
+# what DiceOS's screen itself needs: windows for apps (labwc), and X11 for the apps that only speak it
+SESSION_PKGS = ('labwc', 'xwayland')
+
+
+def gpu_check(dev='/dev/dri', drm='/sys/class/drm', libs=('/usr/lib',), user=None):
+    """Is the graphics chip doing the drawing? {'ok', 'why', 'driver', ...}, in plain words."""
+    try:
+        nodes = sorted(os.listdir(dev))
+    except OSError:
+        nodes = []
+    render = [n for n in nodes if n.startswith('renderD')]
+    driver = ''
+    for n in render[:1] or [n for n in nodes if n.startswith('card')][:1]:
+        try:
+            driver = os.path.basename(os.readlink(os.path.join(drm, n, 'device', 'driver')))
+        except OSError:
+            pass
+    mesa = any(glob.glob(os.path.join(l, pat)) for l in libs
+               for pat in ('*/dri/*_dri.so', 'dri/*_dri.so', '*/libgallium*.so', '*/dri/libdril_dri.so'))
+    access = True
+    if user and user != 'root':
+        try:
+            import grp
+            want = [g for g in ('render', 'video') if any(x.gr_name == g for x in grp.getgrall())]
+            pw = pwd.getpwnam(user)
+            mine = {x.gr_name for x in grp.getgrall() if user in x.gr_mem} | {grp.getgrgid(pw.pw_gid).gr_name}
+            access = all(g in mine for g in want)
+        except (KeyError, ImportError):
+            pass
+    out = {'driver': driver, 'render': bool(render), 'drivers': mesa, 'access': access}
+    if not nodes:
+        out.update(ok=False, why='no-chip', text='This computer isn\'t showing a graphics chip to DiceOS.')
+    elif not mesa:
+        out.update(ok=False, why='no-drivers', text='The graphics drivers aren\'t installed, so the processor draws everything.')
+    elif not access:
+        out.update(ok=False, why='no-access', text='You aren\'t allowed to use the graphics chip yet.')
+    elif not render:
+        out.update(ok=False, why='no-render', text='The graphics chip only shows the picture here; it can\'t draw.')
+    else:
+        out.update(ok=True, why='', text='The graphics chip is drawing' + (' (%s).' % driver if driver else '.'))
+    return out
+
+
+def missing_packages(names, run_=None):
+    """Of these packages, the ones this computer can get and hasn't got."""
+    run_ = run_ or run
+    out = []
+    for p in names:
+        if run_(['dpkg', '-s', p], timeout=10)[0] == 0:
+            continue
+        if run_(['apt-cache', 'show', p], timeout=20)[0] == 0:
+            out.append(p)
+    return out
+
+
+class Graphics:
+    """Gets the graphics chip drawing: its drivers, and the right to use it. In the background,
+    once the computer is online; then the next start (or Restart) uses them."""
+    def __init__(self, push, log='/var/log/dice-packages.log'):
+        self.push = push
+        self.log = log
+        self.state = {'busy': False, 'done': [], 'error': '', 'restart': False}
+        self.lock = threading.Lock()
+
+    def status(self):
+        st = gpu_check(user=desktop_user())
+        with self.lock:
+            st.update(self.state, busy=self.state['busy'])
+        return st
+
+    def fix(self, wait=False):
+        with self.lock:
+            if self.state['busy']:
+                return self.status()
+            self.state['busy'] = True
+        t = threading.Thread(target=self._fix, daemon=True)
+        t.start()
+        if wait:
+            t.join()
+        return self.status()
+
+    def _fix(self):
+        try:
+            got = []
+            user = desktop_user()
+            st = gpu_check(user=user)
+            if not st['access'] and user != 'root':
+                for g in ('render', 'video'):
+                    run(['usermod', '-aG', g, user], timeout=20)
+                got.append('the right to use the graphics chip')
+            want = missing_packages(GRAPHICS_PKGS + SESSION_PKGS)
+            if want:
+                cmd = ['nice', '-n', '10', 'apt-get', 'install', '-y', '--no-install-recommends', '-o', 'DPkg::Lock::Timeout=600'] + want
+                env = dict(os.environ, DEBIAN_FRONTEND='noninteractive')
+                with open(self.log, 'a') as f:
+                    f.write('%s: getting %s\n' % (time.strftime('%Y-%m-%d %H:%M'), ' '.join(want)))
+                    f.flush()
+                    code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=3600)
+                    if code != 0:  # (its list of packages may be old)
+                        subprocess.call(['apt-get', 'update', '-o', 'DPkg::Lock::Timeout=600'], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=1200)
+                        code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=3600)
+                if code != 0:
+                    with self.lock:
+                        self.state['error'] = 'Couldn\'t get %s (is the computer online?). It tries again later.' % ', '.join(want)
+                    return
+                got += want
+            with self.lock:
+                self.state.update(error='', done=got)
+                if got:
+                    self.state['restart'] = True
+            if got:
+                self.push({'restart': 'graphics', 'got': got})
+        except (OSError, subprocess.SubprocessError) as e:
+            with self.lock:
+                self.state['error'] = str(e)
+        finally:
+            with self.lock:
+                self.state['busy'] = False
+
+    def keep_fixing(self):
+        """In the background: until nothing's missing (every 10 minutes, so an offline start catches up)."""
+        def loop():
+            time.sleep(30)  # (after the desktop is up)
+            while True:
+                try:
+                    st = gpu_check(user=desktop_user())
+                    if st['ok'] and not missing_packages(SESSION_PKGS):
+                        return
+                    if not st['ok'] and st['why'] in ('no-chip', 'no-render') and not missing_packages(SESSION_PKGS):
+                        return  # nothing to get that would help
+                    self.fix(wait=True)
+                    with self.lock:
+                        if not self.state['error']:
+                            return
+                except Exception:  # noqa: BLE001 - never take Prism down over this
+                    pass
+                time.sleep(600)
+        threading.Thread(target=loop, daemon=True).start()
+
+
 CHROMIUM_KINDS = ('lens', 'web', 'tvapp')  # Lens, a web app's window, a TV app
 
 
@@ -1669,6 +1815,7 @@ class System:
         self.remote = Remote(settings_path)
         self.monitors = Monitors()
         self.apps = Apps(self.remote.push)
+        self.graphics = Graphics(self.remote.push)
         self.remote.intercept = lambda ev: ev.get('a') in ('home', 'menu') and self.apps.close_front()  # a TV remote's Home is CEC's "root menu"
         self.power_keys = PowerKeys(self.remote.push, home=self.apps.close_front, front=self.apps.front,
                                     voice_key=lambda: load_settings(self.settings_path).get('voice_key'))
@@ -3725,6 +3872,8 @@ class Handler(BaseHTTPRequestHandler):
         sysm, files = self.server.system, Files(desktop_user())
         if path == '/api/status':
             return self.send(200, sysm.status())
+        if path == '/api/gpu':  # is the graphics chip drawing (and its drivers coming, if not)
+            return self.send(200, sysm.graphics.status())
         if path == '/api/wifi':
             return self.send(200, sysm.wifi_list())
         if path == '/api/settings':
@@ -3863,6 +4012,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.power(b.get('action')))
         if path == '/api/open':
             return self.send(200, sysm.open_url(b.get('url'), bool(b.get('app')), str(b.get('name') or '') or None, bool(b.get('full'))))
+        if path == '/api/gpu':  # get the graphics chip's drivers now
+            return self.send(200, sysm.graphics.fix())
         if path == '/api/lens':  # Lens, the web browser (at an address, if one's given)
             return self.send(200, sysm.lens(str(b['url']) if b.get('url') else None))
         if path == '/api/apps':
@@ -4340,6 +4491,7 @@ def main(argv=None):
             threading.Thread(target=ensure_splash, args=(a.settings,), daemon=True).start()
             threading.Thread(target=srv.system.brain.warm, daemon=True).start()
             srv.system.apps.keep_installing()  # the apps picked on the website, once it's online
+            srv.system.graphics.keep_fixing()  # the graphics chip's drivers, if they're missing
         threading.Thread(target=setting_up, daemon=True).start()
     keep_watchdog(a.port)
     print('prism %s: the DiceOS desktop is at http://127.0.0.1:%d/' % (VERSION, a.port), flush=True)

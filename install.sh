@@ -39,16 +39,19 @@ apt-get update
 CHROME=chromium
 apt-cache show chromium >/dev/null 2>&1 || CHROME=chromium-browser
 PKGS="cage $CHROME python3 curl zstd ca-certificates plymouth plymouth-themes wlr-randr pipewire pipewire-pulse wireplumber fonts-noto-color-emoji network-manager rfkill iw alsa-utils bluez grim cec-utils"
-# a PC also wants the drivers for its graphics, and a sound card's firmware where Debian has them
+# the graphics chip's drivers (Mesa): without them the processor draws everything, and slowly. (Before
+# 2.11 only PCs got them, so a Pi drew the desktop at 7 frames a second.) A PC also wants a sound card's
+# firmware, where Debian has it.
+for p in libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 mesa-vulkan-drivers; do apt-cache show "$p" >/dev/null 2>&1 && PKGS="$PKGS $p"; done
 if [ "$PI" = 0 ]; then
-  for p in libgl1-mesa-dri mesa-vulkan-drivers firmware-linux-free firmware-sof-signed; do apt-cache show "$p" >/dev/null 2>&1 && PKGS="$PKGS $p"; done
+  for p in firmware-linux-free firmware-sof-signed; do apt-cache show "$p" >/dev/null 2>&1 && PKGS="$PKGS $p"; done
 fi
-# real apps (from Flathub, with Flatpak), and Xwayland for the ones that still need X11
+# windows for apps (labwc), real apps (from Flathub, with Flatpak), and Xwayland for the ones that still need X11
 # (and wlopm turns the picture off for standby, mpv plays an antenna tuner's channels,
 #  speech-dispatcher and espeak-ng let Deuce talk, python3-venv is for Deuce's ears, and
 #  libwidevinecdm0 is the video protection Netflix, Disney+ and the rest need to play, and
 #  ddcutil switches a PC's screen to its other inputs, for Inputs)
-for p in flatpak xwayland wlopm mpv speech-dispatcher espeak-ng python3-venv libwidevinecdm0 ddcutil ethtool; do apt-cache show "$p" >/dev/null 2>&1 && PKGS="$PKGS $p"; done
+for p in labwc flatpak xwayland wlopm mpv speech-dispatcher espeak-ng python3-venv libwidevinecdm0 ddcutil ethtool; do apt-cache show "$p" >/dev/null 2>&1 && PKGS="$PKGS $p"; done
 # shellcheck disable=SC2086
 apt-get install -y --no-install-recommends $PKGS
 # (screens answer ddcutil through the i2c-dev driver: load it now and at every start)

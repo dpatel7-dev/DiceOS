@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.1
+
+- **The graphics chip draws now, on a Raspberry Pi too.** DiceOS only ever installed the graphics drivers (Mesa) on PCs, so on a Pi the processor drew everything: the desktop at about 7 frames a second, games at 3, and typing that stuck now and then. Prism now checks whether the chip is drawing (`/api/gpu`, and Settings, Performance). If the drivers, or the right to use the chip, are missing, it gets them by itself once the computer is online (`/var/log/dice-packages.log`), then asks you to restart. Setting up a new computer and updates now bring them to a Pi as well.
+- labwc comes along too, ready for apps in real windows.
+- A test makes sure Shield never blocks signing in with Google, Microsoft or Apple.
+- DiceWeb 2.10.1.
+
 ## 2.10.0
 
 - **Lens, the new web browser (it was SereneTab).** Every website opens in Lens: Chromium, in a window of its own on top of Dice, with Dice's colours (`lens-theme/`), Dice's start page in every new tab, Shield, and a Back to Dice button pinned to its bar (`lens/`). Before, the desktop showed sites inside itself, and sent signing in, films and music to a full-screen window from its own Chromium that only Super + Esc could close. Lens keeps the profile SereneTab's windows had, so you stay signed in.

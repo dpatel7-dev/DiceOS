@@ -386,9 +386,30 @@
         pane.appendChild(row('Overlay', 'Frames a second in the corner of the screen.', seg([[0, 'Off'], [1, 'FPS'], [2, 'Graph'], [3, 'All']], D.state.perf, (v) => { D.set('perf', v); D.perf.show(); }, 'perf:o')));
         pane.appendChild(row('Frame limit for backgrounds', 'The moving pictures. Lower saves battery.', seg([[15, '15'], [30, '30'], [60, '60'], [0, 'None']], D.state.fps, (v) => D.set('fps', v), 'perf:f')));
         const now = D.prefs.smooth() ? 'Smooth now' : 'Full glass now';
-        pane.appendChild(row('Glass', 'Smooth keeps the look but skips blurring what\'s behind each panel, which is most of a Raspberry Pi\'s work: typing and moving things stay quick. Auto picks Smooth when the screen falls behind (' + now + ').',
+        pane.appendChild(row('Glass', 'Smooth keeps the look but skips blurring what\'s behind each panel, which is most of a Raspberry Pi\'s work: typing and moving things stay quick. The world behind stays still unless the computer has frames to spare. Auto picks Smooth when the screen falls behind (' + now + ').',
           seg([['auto', 'Auto'], ['on', 'Smooth'], ['off', 'Full glass']], D.state.smooth || 'auto', (v) => { D.set('smooth', v); if (v !== 'auto') D.set('smoothAuto', false); D.prefs.live(); show('perf'); }, 'perf:g')));
         if (D.sys && !D.sys.info.emulated) {
+          // is the graphics chip really drawing? (A Raspberry Pi before DiceOS 2.11 had no drivers for it, so
+          // the processor drew everything.) Prism gets what's missing by itself; this says how that's going.
+          const chip = h('<div class="chipbox" aria-live="polite"><span class="b small">Checking…</span></div>');
+          const chipRow = row('Graphics chip', 'Whether it\'s doing the drawing.', chip);
+          pane.appendChild(chipRow);
+          const paintChip = (g) => {
+            if (!chipRow.isConnected || !g) return;
+            const say = (t) => { chipRow.querySelector('div > span').textContent = t; };
+            const put = (html, onclick) => { chip.innerHTML = html; const b = chip.querySelector('button'); if (b && onclick) b.onclick = onclick; };
+            if (g.ok && !g.restart) { say(g.text); put('<span class="b small">Working</span>'); return; }
+            if (g.busy) { say('Getting the graphics drivers. You can keep using DiceOS.'); put('<span class="b small">Getting them…</span>'); setTimeout(() => D.sys.get('/api/gpu').then(paintChip), 3000); return; }
+            if (g.restart) {
+              say('DiceOS got ' + (g.done || []).join(', ') + '. Restart to use them.');
+              put('<button class="b small go" data-nav data-key="perf:chiprestart">' + D.glyph('restart', 2) + 'Restart</button>', () => D.sys.power('reboot'));
+              return;
+            }
+            say(g.text + (g.error ? ' ' + g.error : ''));
+            if (g.why === 'no-drivers' || g.why === 'no-access') put('<button class="b small go" data-nav data-key="perf:chipfix">Get the drivers</button>', () => D.sys.post('/api/gpu').then(paintChip));
+            else put('<span class="b small">Not drawing</span>');
+          };
+          D.sys.get('/api/gpu').then(paintChip);
           const gpu = !D.sys.settings.screen || D.sys.settings.screen.gpu !== false;
           pane.appendChild(row('Draw with the graphics chip', 'Much quicker. Turn it off only if the screen ever draws things wrong. It takes effect when the desktop restarts.', sw(gpu, (v) => { D.sys.saveSettings({ screen: Object.assign({}, D.sys.settings.screen || {}, { gpu: v }) }); }, 'perf:gpu', 'Draw with the graphics chip')));
         }

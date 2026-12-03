@@ -169,6 +169,22 @@
     if (m === 'off') return false;
     return !!D.state.smoothAuto || (!!D.sys && !D.sys.info.emulated && /aarch64|arm/i.test(navigator.userAgent + ' ' + (navigator.platform || '')));
   };
+  // Has the computer got frames to spare? (How long each frame takes, smoothed. It starts the world moving
+  // after 3 seconds at 50 frames a second or better, and stops it below 30; after a stop it waits a minute,
+  // then two, then four, before trying again, so it never flickers between the two.)
+  const pace = { ms: 0, at: 0, good: 0, on: false, wait: 60000, until: 0 };
+  P.spare = function (now) {
+    const dt = pace.at ? now - pace.at : 16;
+    pace.at = now;
+    if (dt > 0 && dt < 500) pace.ms = pace.ms ? pace.ms * 0.94 + dt * 0.06 : dt;
+    if (pace.on) {
+      if (pace.ms > 33) { pace.on = false; pace.until = now + pace.wait; pace.wait = Math.min(pace.wait * 2, 16 * 60000); }
+    } else if (now >= pace.until && pace.ms && pace.ms < 20) {
+      if (!pace.good) pace.good = now;
+      if (now - pace.good > 3000) { pace.on = true; pace.good = 0; }
+    } else pace.good = 0;
+    return pace.on;
+  };
   // (Auto, measured: a few seconds on the desktop under 35 frames a second turns it on, once)
   let slow = { since: 0, n: 0, sum: 0 };
   P.watchFrames = function (dt, now) {

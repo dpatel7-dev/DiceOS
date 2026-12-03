@@ -285,6 +285,13 @@
     if (ev.learned != null) { D.emit('learned', ev.learned); return; }
     if (ev.voice) { D.emit('voice', ev.voice); return; }
     if (ev.link) { D.emit('link-ev', ev.link); return; } // DiceLink's doorbell, heard by Prism
+    // Prism got the graphics chip's drivers (DiceOS on a Pi before 2.11 had none): a restart puts them to work
+    if (ev.restart === 'graphics') {
+      D.ask({ title: 'The graphics chip is ready', text: 'DiceOS got the drivers for this computer\'s graphics chip. Until it restarts, the processor still draws everything, which is why things have been slow. Restart now?',
+        buttons: [{ label: 'Restart now', value: true, go: true }, { label: 'Later', value: false }] })
+        .then((ok) => { if (ok) { if (D.saveSession) D.saveSession(); D.save(true); D.sys.post('/api/power', { action: 'reboot' }); } });
+      return;
+    }
     // Super + Esc, or Home on the remote, with a website's window on top: that window closes
     if (ev.closepop) { if (D.sys && D.sys.closePopup) D.sys.closePopup(); return; }
     if (ev.a === 'home' && D.sys && D.sys.hasPopup) {
