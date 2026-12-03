@@ -1088,7 +1088,8 @@
       if (start === 'desk' || start === 'home') D.desk.enter(true);
       if (start === 'home') D.wall.enter();
       const wel = D.sys && D.sys.settings.welcome;
-      if (wel) setTimeout(() => piWelcome(wel), 700);
+      if (D.ws) setTimeout(() => { if (D.desk.on && !D.desk.wins.some((w) => w.id === 'gateway')) D.launch('gateway'); }, first ? 700 : 450);
+      else if (wel) setTimeout(() => piWelcome(wel), 700);
       else if (first && start !== 'home') setTimeout(() => welcome(), 600);
       if (open) { const [id, arg] = open.split(':'); if (D.app(id)) setTimeout(() => D.launch(id, { arg }), 400); }
       D.emit('booted');

@@ -2073,6 +2073,48 @@ class WorkstationTest(unittest.TestCase):
         code, _, out = self.get('/healthz?who=1')
         self.assertEqual((code, out.decode()), (200, prism.desktop_user()))
 
+    def test_gateway_and_leaving_nothing(self):
+        # the Gateway: your Dice PCs' names from DiceLink (never their codes), and dicelink started for one
+        home = os.path.join(self.tmp, 'dl')
+        os.makedirs(home)
+        with open(os.path.join(home, 'config.json'), 'w') as f:
+            json.dump({'pcs': [{'name': 'Living room PC', 'code': 'DL-SECRET-CODE'}, {'name': 3}]}, f)
+        binp = os.path.join(self.tmp, 'dicelink')
+        with open(binp, 'w') as f:
+            f.write('#!/bin/sh\necho "$@" > "%s"\n' % os.path.join(self.tmp, 'ran'))
+        os.chmod(binp, 0o755)
+        was_home, was_bin, was_root = os.environ.get('DICELINK_HOME'), prism.dicelink_bin, os.environ.get('DICE_WS_ROOT')
+        os.environ['DICELINK_HOME'] = home
+        os.environ['DICE_WS_ROOT'] = os.path.join(self.tmp, 'ws')
+        prism.dicelink_bin = lambda: binp
+        try:
+            st = prism.gateway_status()
+            self.assertEqual(st, {'ok': True, 'dicelink': True, 'pcs': ['Living room PC']})
+            self.assertNotIn('SECRET', json.dumps(st))
+            self.assertFalse(prism.gateway_act('connect', 'Someone else')['ok'])
+            self.assertFalse(prism.gateway_act('rm -rf', 'Living room PC')['ok'])
+            self.assertTrue(prism.gateway_act('wake', 'Living room PC')['ok'])
+            until = time.monotonic() + 5
+            while not os.path.exists(os.path.join(self.tmp, 'ran')) and time.monotonic() < until:
+                threading.Event().wait(0.05)
+            with open(os.path.join(self.tmp, 'ran')) as f:
+                self.assertEqual(f.read().strip(), 'wake Living room PC')
+            # leave nothing here: Dice's own settings and logs go; its key and the app stay
+            ws = os.environ['DICE_WS_ROOT']
+            os.makedirs(os.path.join(ws, 'logs'), exist_ok=True)
+            for name in ('settings.json', 'key', 'update.log'):
+                with open(os.path.join(ws, name), 'w') as f:
+                    f.write('x')
+            prism.ws_forget()
+            self.assertEqual(sorted(os.listdir(ws)), ['key'])
+        finally:
+            prism.dicelink_bin = was_bin
+            for k, v in (('DICELINK_HOME', was_home), ('DICE_WS_ROOT', was_root)):
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     def test_its_version_is_diceos_version(self):
         # (pca reads workstation/package.json on GitHub to know the newest)
         with open(os.path.join(prism.ROOT, 'workstation', 'package.json')) as f:
@@ -2102,6 +2144,7 @@ class WorkstationTest(unittest.TestCase):
             prism.subprocess.Popen = real
         self.assertEqual([c[-1] for c in opened], ['https://example.com/', 'https://example.org/'])
         self.assertIn(opened[0][0], ('open', 'xdg-open'))
+        self.assertFalse(sysm.open_url('file:///Applications/Calculator.app').get('ok'))
 
 
 if __name__ == '__main__':

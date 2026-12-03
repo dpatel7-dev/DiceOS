@@ -42,22 +42,42 @@
     hasPopup: () => false,
     closePopup: () => false,
     saveSettings: (s) => { Object.assign(Sys.settings, s); return call('POST', '/api/settings', s); },
-    power: (action) => {
+    power: (action, opts) => {
       if (action === 'standby') return Promise.resolve(D.standby());
       if (D.ws) {
         // Dice Workstation: Restart Dice reloads it; Quit Dice stops it and closes its window. The
-        // computer itself is left alone (its own menu restarts or shuts it down).
-        const quit = action === 'shutdown';
-        return D.ask({ title: quit ? 'Quit Dice Workstation?' : 'Restart Dice Workstation?', text: quit ? 'Your windows are saved, and come back next time you type dice in Terminal (or open Dice from your Applications).' : 'Dice reloads, with your windows as they were. The computer stays on.',
-          buttons: [{ label: quit ? 'Quit Dice' : 'Restart Dice', value: true, go: true }, { label: 'Cancel', value: false }] })
-          .then((ok) => {
-            if (!ok) return false;
+        // computer itself is left alone (its own menu restarts or shuts it down). On a Mac you share
+        // (a school's), Leave nothing here quits and takes everything of yours with it: Dice Cloud
+        // has it all first, then what this browser kept for Dice, and Dice's own settings here, go.
+        const quit = action === 'shutdown', cloud = D.cloud && D.cloud.on();
+        const clean = quit && opts && opts.clean;
+        const buttons = clean ? [{ label: 'Leave nothing here', value: 'clean', go: true }, { label: 'Cancel', value: false }]
+          : [{ label: quit ? 'Quit Dice' : 'Restart Dice', value: true, go: true }].concat(quit && cloud ? [{ label: 'Quit, and leave nothing here', value: 'clean' }] : [], [{ label: 'Cancel', value: false }]);
+        const text = clean ? 'Dice saves everything to Dice Cloud, then takes your notes, Axiom, apps, look and its own settings off this computer, and quits. Next time, on any computer, bring it all back with your Dice Cloud code. (Your files in the computer\'s own folders stay where they are.)'
+          : quit ? 'Your windows are saved, and come back next time you type dice in Terminal (or open Dice from your Applications).' + (cloud ? ' On a computer other people use too, Leave nothing here takes everything of yours with you.' : '')
+            : 'Dice reloads, with your windows as they were. The computer stays on.';
+        return D.ask({ title: clean ? 'Leave nothing on this computer?' : quit ? 'Quit Dice Workstation?' : 'Restart Dice Workstation?', text, buttons })
+          .then(async (v) => {
+            if (!v) return false;
             if (D.saveSession) D.saveSession(); D.save(true);
             if (!quit) { location.reload(); return true; }
-            call('POST', '/api/power', { action: 'quit' }).catch(() => {});
+            if (v === 'clean') {
+              D.toast({ icon: 'cloud', c: '#4b7bec', title: 'Saving everything to Dice Cloud', text: 'Then Dice leaves.' });
+              const ok = await D.cloud.sync({ force: true });
+              if (!ok) {
+                const anyway = await D.ask({ title: 'Dice Cloud didn\'t answer', text: (D.cloud.error || 'It needs the internet.') + ' Leaving now would lose what changed here since it last synced.', buttons: [{ label: 'Stay', value: false, go: true }, { label: 'Leave anyway', value: true, danger: true }] });
+                if (!anyway) return false;
+              } else {
+                // (and say goodbye, so your other computers stop listing this one)
+                try { await D.cloud.turnOff(); } catch (e) { /* it fades from the list by itself */ }
+              }
+              D.forgetHere();
+            }
+            call('POST', '/api/power', { action: v === 'clean' ? 'quit-clean' : 'quit' }).catch(() => {});
             setTimeout(() => {
               try { window.close(); } catch (e) { /* only some windows can close themselves */ }
-              document.body.innerHTML = '<div style="position:fixed;inset:0;display:grid;place-items:center;background:#f1f0ec;color:#111113;font:500 18px/1.5 system-ui,sans-serif;text-align:center"><div><b style="font-size:26px">Dice is closed.</b><br>You can close this window. Type <code>dice</code> in Terminal to open it again.</div></div>';
+              document.body.innerHTML = '<div style="position:fixed;inset:0;display:grid;place-items:center;background:#f1f0ec;color:#111113;font:500 18px/1.5 system-ui,sans-serif;text-align:center"><div><b style="font-size:26px">' +
+                (v === 'clean' ? 'Dice is gone from here.' : 'Dice is closed.') + '</b><br>You can close this window. ' + (v === 'clean' ? 'Your things are safe in Dice Cloud.' : 'Type <code>dice</code> in Terminal to open it again.') + '</div></div>';
             }, 500);
             return true;
           });

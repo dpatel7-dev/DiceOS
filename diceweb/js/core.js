@@ -73,7 +73,17 @@
   // computer has a moment to spare, so typing and dragging never wait for it. Nothing is written when
   // nothing changed. Leaving the page (closing, reloading, switching away) saves straight away.
   let saveT = null, saveIdle = 0, saveFirst = 0, lastSaved = '';
+  // Leave nothing here (Dice Workstation, on a computer other people use too): what this browser keeps for
+  // Dice goes, and nothing is saved again on the way out
+  Dice.forgetHere = function () {
+    Dice.gone = true;
+    clearTimeout(saveT); saveT = null;
+    try { localStorage.clear(); sessionStorage.clear(); } catch (e) { /* blocked: nothing kept anyway */ }
+    try { if (indexedDB.databases) indexedDB.databases().then((dbs) => dbs.forEach((d) => d.name && indexedDB.deleteDatabase(d.name))).catch(() => {}); } catch (e) { /* none */ }
+    try { if (window.caches) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}); } catch (e) { /* none */ }
+  };
   function writeNow() {
+    if (Dice.gone) return;
     clearTimeout(saveT); saveT = null;
     if (saveIdle && window.cancelIdleCallback) cancelIdleCallback(saveIdle);
     saveIdle = 0; saveFirst = 0;

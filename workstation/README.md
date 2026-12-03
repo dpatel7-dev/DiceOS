@@ -1,8 +1,25 @@
 # Dice Workstation
 
-The DiceOS desktop as an app, for a computer that can't run DiceOS: a school Mac, say (or Linux). The same
-desktop, apps and look, in a window of its own. It isn't an operating system: the computer keeps its own,
-with its settings and its rules, and Dice works inside them.
+**Your Dice, on any Mac.** Sit down at a Mac that isn't yours (a school's, a library's, a friend's), type
+`dice`, bring your Dice with your Dice Cloud code, and everything of yours is one screen away. When you go,
+it leaves nothing behind.
+
+It's the DiceOS desktop as an app, so the Mac keeps its own system, with its settings and its rules, and
+Dice works inside them. (It runs on Linux too.)
+
+## What it's for
+
+- **Gateway.** Dice Workstation opens with it: everything of yours, one screen. Your other Dice computers
+  and whether they're on, what's due in Axiom and the notes you last wrote, Dice Drop, your Cloud PC, your
+  web apps (your school's) and cloud games.
+- **Bring your Dice.** Type your Dice Cloud code (or a short code your Dice PC shows), and your notes, Axiom,
+  apps and look arrive, locked before they leave your computers.
+- **Your Dice PC, from anywhere.** With [DiceLink](https://github.com/dpatel7-dev/dicelink) on the Mac, the
+  Gateway turns your Dice PC on at home (`dicelink wake`) and opens its screen (`dicelink connect`).
+- **Continue.** What's due this week, and what you were writing last night on the TV.
+- **Dice Drop.** A link or some text from the Mac to your TV or Dice PC, and back.
+- **Leave nothing here.** On a Mac other people use: Dice saves everything to Dice Cloud, takes your things
+  and its own settings off the Mac, and quits. Next time, anywhere, your code brings it all back.
 
 ## Get it
 
@@ -30,6 +47,8 @@ installer says so and stops: it never gets around what whoever looks after the c
 - Prism leaves the computer alone: Wi-Fi, Bluetooth, the screen, Shield, drivers, installing apps, the
   computer's name, time zone, keyboard and password are refused, and restarting or shutting down only
   restarts or quits Dice. Links and Lens open in the computer's own browser, so its filters apply to them.
+- Leave nothing here clears what the browser kept for Dice, then `quit-clean` removes `settings.json`, the
+  logs and the update log from `~/.dice-workstation` (the app, its Python and its key stay).
 - Only its owner can open it: the desktop page needs a cookie that a one-time ticket gives, and `dice` gets
   the ticket with the key in `~/.dice-workstation/key`, which only you can read.
 

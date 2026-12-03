@@ -152,6 +152,7 @@
 
   // ---- this computer ----------------------------------------------------------------------------------
   function defaultName() {
+    if (D.ws) return 'Dice Workstation' + (D.sys.status && D.sys.status.host ? ' on ' + D.sys.status.host : '');
     if (D.sys && !(D.sys.info && D.sys.info.emulated)) {
       const s = D.sys.status || {}, m = s.model || '';
       return /raspberry/i.test(m) ? 'Raspberry Pi' : s.host || 'DiceOS';
@@ -169,7 +170,7 @@
     return c.device;
   };
   C.rename = function (name) { const m = C.me(); if (!m || !name) return; m.name = String(name).trim().slice(0, 40) || m.name; D.save(); C.soon(300); };
-  const myInfo = () => ({ name: C.me().name, kind: D.sys ? (D.sys.info && D.sys.info.emulated ? 'Emulator' : 'DiceOS') : 'DiceWeb', tv: !(D.desk && D.desk.on), v: D.sys ? D.sys.info.version : D.version, seen: Date.now() });
+  const myInfo = () => ({ name: C.me().name, kind: D.ws ? 'Workstation' : D.sys ? (D.sys.info && D.sys.info.emulated ? 'Emulator' : 'DiceOS') : 'DiceWeb', tv: !(D.desk && D.desk.on), v: D.sys ? D.sys.info.version : D.version, seen: Date.now() });
   C.devices = function () {
     const c = st();
     if (!c) return [];

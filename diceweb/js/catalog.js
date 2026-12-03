@@ -1,7 +1,7 @@
 // Everything DiceWeb knows about: its own apps, the apps for your computer,
 // and the friends (the mascots). The suite list matches the website's.
 window.CATALOG = {
-  version: '2.13.0',
+  version: '2.14.0',
   site: 'https://djp7.pythonanywhere.com',
 
   // Cubby: DiceWeb's own mascot, a die with feet.
@@ -74,6 +74,8 @@ window.CATALOG = {
       line: 'A code editor for your own files: tabs, line numbers, colours for JavaScript, Python, HTML, CSS and more, and a preview that runs web pages beside the code.', words: 'editor programming code text ide javascript python html css developer' },
     { id: 'cloud', name: 'Dice Cloud', kind: 'app', c: '#4b7bec', who: null, land: 'hills', blurb: 'Your stuff on every computer, and Dice Drop',
       line: 'Your notes, Axiom and more, the same on every computer. Send a link to the TV with Dice Drop, see your computers, and go back to an older version.', words: 'sync cloud share devices send drop backup account pair' },
+    { id: 'gateway', name: 'Gateway', kind: 'app', pc: true, c: '#1f9aa8', who: null, land: 'hills', blurb: 'Everything of yours, from here',
+      line: 'Your other Dice computers (turn your Dice PC on and use it, with DiceLink), what you were doing, Dice Drop, your Cloud PC, your web apps and cloud games, in one place. Dice Workstation opens with it.', words: 'gateway hub dashboard home cloud remote devices continue handoff drop send school workstation' },
     { id: 'cloudpc', name: 'Dice Cloud PC', kind: 'app', c: '#3550b8', who: null, land: 'city', blurb: 'A computer of your own, in the cloud',
       line: 'Rent a computer in the cloud (any provider), put the Dice Cloud PC kit on it with one line, and use it from here: its desktop on your TV, lots of room for Dice Cloud, and its games on the desktop.', words: 'vm virtual machine server vps cloud pc remote desktop storage dropbox' },
     { id: 'gaming', name: 'DiceGaming', kind: 'app', pc: true, c: '#7c4dff', who: null, land: 'city', blurb: 'Cloud gaming, no gaming PC needed',

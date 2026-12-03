@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.14.0
+
+- **Dice Workstation: your Dice, on any Mac.** It opens with the Gateway (DiceWeb 2.14.0): your Dice PC at home, Dice Cloud, your Cloud PC, Dice Drop, what's due and your web apps, in one place.
+- **`/api/gateway`**: the Dice PCs DiceLink knows on this computer (their names, never their codes), and `dicelink wake` or `dicelink connect` for one of them, started in the background (its window opens by itself). Only for a name DiceLink has, only wake and connect, and only as you.
+- **Leave nothing here** (`quit-clean`): Dice Workstation's settings, logs and update log go from `~/.dice-workstation` as it quits; the app, its Python, its key and your own files stay.
+- A Workstation only opens web addresses (http and https) in the computer's own browser.
+
 ## 2.13.0
 
 - **Dice Workstation: the DiceOS desktop as an app,** for a computer that can't run DiceOS (a school Mac, or Linux). `curl -fsSL https://djp7.pythonanywhere.com/workstation/install.sh | sh`, or pick **dice workstation** in pca, then type `dice` (or open Dice from Launchpad). It runs Prism with `--workstation`, as you: no sudo and no administrator password, everything in `~/.dice-workstation` (with a private Python from python-build-standalone if the Mac has no working one of its own), the `dice` command, and Dice in `~/Applications` with Cubby as its icon. It opens in Chrome (or Edge, or Brave) as an app window, with the browser's own settings and rules, or the usual browser.

@@ -188,9 +188,75 @@ def read(path, default=''):
 UPDATE_UNITS = ('dice-update-now.service', 'dice-update.service')
 
 
+def ws_root():
+    return os.environ.get('DICE_WS_ROOT') or os.path.expanduser('~/.dice-workstation')
+
+
+def ws_forget():
+    """Dice Workstation's own things on this computer, as if it was never used: its settings, logs and
+    update log (not the app, its Python, its key, or anything of yours)."""
+    root = ws_root()
+    for name in ('settings.json', 'update.log', 'port'):
+        try:
+            os.remove(os.path.join(root, name))
+        except OSError:
+            pass
+    shutil.rmtree(os.path.join(root, 'logs'), ignore_errors=True)
+
+
+# -- the Gateway: what of yours can be reached from here ---------------------------------------
+# DiceLink (the suite's app for using your Dice PC from a laptop) keeps your Dice PCs in
+# ~/.dicelink/config.json. The Gateway shows their names (never their codes), and asks dicelink
+# to turn one on or connect to it: its own window opens, as when you type it in Terminal.
+
+def dicelink_bin():
+    for p in (shutil.which('dicelink'), os.path.expanduser('~/.local/bin/dicelink'), os.path.expanduser('~/bin/dicelink'),
+              '/opt/homebrew/bin/dicelink', '/usr/local/bin/dicelink'):
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def dicelink_pcs():
+    home = os.environ.get('DICELINK_HOME') or os.path.expanduser('~/.dicelink')
+    try:
+        with open(os.path.join(home, 'config.json')) as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        return []
+    pcs = c.get('pcs') if isinstance(c, dict) else None
+    return [p['name'][:60] for p in (pcs if isinstance(pcs, list) else []) if isinstance(p, dict) and isinstance(p.get('name'), str)][:20]
+
+
+def gateway_status():
+    return {'ok': True, 'dicelink': bool(dicelink_bin()), 'pcs': dicelink_pcs() if WORKSTATION or os.getuid() != 0 else []}
+
+
+def gateway_act(act, name):
+    """dicelink wake/connect <one of your PCs>, in the background (its window opens by itself)."""
+    if not WORKSTATION and os.getuid() == 0:
+        return {'ok': False, 'error': 'That\'s for a laptop: on a Dice PC, DiceLink is the other end.'}
+    b = dicelink_bin()
+    if not b:
+        return {'ok': False, 'error': 'DiceLink isn\'t on this computer. Get it with pca (dicelink), then pair your Dice PC.'}
+    if act not in ('wake', 'connect'):
+        return {'ok': False, 'error': 'Unknown action.'}
+    if name not in dicelink_pcs():
+        return {'ok': False, 'error': 'DiceLink doesn\'t know a PC called that.'}
+    log = os.path.join(ws_root(), 'logs', 'dicelink.log') if WORKSTATION else os.devnull
+    try:
+        if WORKSTATION:
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, 'a') as f:
+            subprocess.Popen([b, act, name], stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as e:
+        return {'ok': False, 'error': 'DiceLink didn\'t start: %s' % e}
+    return {'ok': True}
+
+
 def update_log():
     if WORKSTATION:
-        return os.path.join(os.environ.get('DICE_WS_ROOT') or os.path.expanduser('~/.dice-workstation'), 'update.log')
+        return os.path.join(ws_root(), 'update.log')
     return '/var/log/dice-update.log' if os.getuid() == 0 else os.path.expanduser('~/.dice-update.log')
 
 
@@ -2456,8 +2522,13 @@ class System:
             # the computer is someone else's to switch off (its own menu does that): Dice only reloads itself
             if action in ('restart-desktop', 'standby', 'wake'):
                 return {'ok': True, 'reload': action == 'restart-desktop'}
-            if action == 'quit':
-                # Quit Dice: the helper stops (just after this answer), and the window closes itself
+            if action in ('quit', 'quit-clean'):
+                # Quit Dice: the helper stops (just after this answer), and the window closes itself.
+                # quit-clean (Leave nothing here, on a Mac you share): Dice's own settings and logs on
+                # this computer go too; the page has cleared what the browser kept, after Dice Cloud
+                # had it all. The app itself, its key and your own files stay.
+                if action == 'quit-clean':
+                    ws_forget()
                 threading.Thread(target=lambda: (time.sleep(0.6), os._exit(0)), daemon=True).start()
                 return {'ok': True, 'quit': True}
             return {'ok': False, 'error': 'Dice Workstation doesn\'t restart or switch off the computer: its own menu does that.'}
@@ -2495,6 +2566,8 @@ class System:
     def outside(self, url):
         """A Workstation: the computer's own way of opening an address (its own browser)."""
         opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
+        if not re.match(r'^https?://', str(url or '')):
+            return {'ok': False, 'error': 'Only web addresses (http or https) open.'}
         if not has(opener):
             return {'ok': False, 'error': 'This computer has no way to open web addresses here.'}
         subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -4388,6 +4461,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.graphics.status())
         if path == '/api/windows':  # are apps opening in windows (and why not, if not)
             return self.send(200, sysm.windows.status())
+        if path == '/api/gateway':  # the Gateway: your Dice PCs that DiceLink knows, here
+            return self.send(200, gateway_status())
         if path == '/api/report':  # a problem report, as text to paste anywhere
             return self.send(200, {'ok': True, 'text': problem_report(self.server.settings_path)})
         if path == '/api/wifi':
@@ -4533,6 +4608,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, sysm.set_brightness(b.get('level', 1)))
         if path == '/api/power':
             return self.send(200, sysm.power(b.get('action')))
+        if path == '/api/gateway':
+            return self.send(200, gateway_act(str(b.get('act') or ''), str(b.get('name') or '')))
         if path == '/api/open':
             return self.send(200, sysm.open_url(b.get('url'), bool(b.get('app')), str(b.get('name') or '') or None, bool(b.get('full'))))
         if path == '/api/gpu':  # get the graphics chip's drivers now
