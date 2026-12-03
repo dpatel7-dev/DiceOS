@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """dice-keepup: runs the desktop (DiceWeb, in Chromium) and makes sure it really comes up.
 
-Started by dice-session, inside cage:  dice-keepup --profile DIR -- chromium --kiosk ...
+Started by dice-session, inside labwc or cage:  dice-keepup --profile DIR -- chromium --kiosk ...
 
-Before, the screen could stay black with just the pointer on it: cage was up, but the desktop never
+Before, the screen could stay black with just the pointer on it: the compositor was up, but the desktop never
 drew (DiceOS's helper slow to answer, or Chromium's drawing with the graphics chip failing), and
 nothing noticed. Now:
   1. it waits for the helper (Prism) to answer, then starts Chromium;
   2. the desktop says it's up, and that it has drawn, every 20 seconds (DiceWeb's sys.js, to Prism);
   3. if it hasn't said so 150 seconds after Chromium started, or goes quiet for 150 seconds later,
-     Chromium is stopped, and the screen (cage, then this) starts again by itself;
+     Chromium is stopped and started again (with cage, the whole screen starts again);
   4. after two tries like that since the computer started, it starts without the graphics chip
      ("safe"), and stays that way until the next restart (the desktop says so, in a note);
   5. Chromium's own "already open" lock, left over from a hard stop, is cleared first.
@@ -209,7 +209,7 @@ def main(argv=None, state_path=None, ask=probe, clock=time.monotonic, sleep=time
     save_state(state_path, st)
     say(('the desktop didn\'t come up in %d s' % FIRST if why == 'never-up' else 'the desktop stopped answering for %d s' % QUIET)
         + ': starting it again (try %d)' % st['tries'])
-    return 1   # cage stops, and systemd starts the screen again (Restart=always)
+    return 1   # dice-session starts it again (labwc), or cage stops and systemd starts the screen again
 
 
 if __name__ == '__main__':

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.11.0
+
+- **Apps in real windows.** Lens, Store apps, games and TV apps now open in windows with a title bar and a close button, over the Dice desktop: move them, resize them, maximise them (double-click the title, or Super + Up), snap them to a side (Super + Left/Right), and go between them with Alt + Tab. The Dice desktop is always underneath, never in the way. This is labwc (`labwc/`), started by `bin/dice-compositor` in place of cage. If the desktop ever stops, it starts again by itself and your windows stay open. Settings, Screen, "Apps open: Full screen" goes back to one thing at a time (cage), and so does DiceOS itself if labwc isn't installed yet, is older than 0.7.2, or doesn't start twice in a row. Prism installs labwc by itself, with the graphics drivers.
+- DiceLink: a laptop controlling this screen from beside it (DiceLink 1.2's Control, like Deskflow), or seeing it through a USB HDMI capture adapter, gets no picture over the line until it asks again.
+- DiceWeb 2.11.0.
+
 ## 2.10.1
 
 - **The graphics chip draws now, on a Raspberry Pi too.** DiceOS only ever installed the graphics drivers (Mesa) on PCs, so on a Pi the processor drew everything: the desktop at about 7 frames a second, games at 3, and typing that stuck now and then. Prism now checks whether the chip is drawing (`/api/gpu`, and Settings, Performance). If the drivers, or the right to use the chip, are missing, it gets them by itself once the computer is online (`/var/log/dice-packages.log`), then asks you to restart. Setting up a new computer and updates now bring them to a Pi as well.

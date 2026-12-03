@@ -1,0 +1,56 @@
+#!/bin/sh
+# dice-compositor: the screen's Wayland compositor, which dice-session@.service starts on tty1.
+#
+#   labwc  apps in real windows (DiceOS 2.11 on): each with a title bar and a close button, that you
+#          can move, resize and maximise, with the Dice desktop always underneath them. Alt + Tab goes
+#          between them. If the desktop ever stops, it starts again by itself and the windows stay.
+#   cage   one thing at a time, full screen: DiceOS before 2.11. Settings, Screen, "Apps open: Full
+#          screen" picks it, and it's what DiceOS uses if labwc isn't installed yet, or if labwc
+#          stopped twice within a minute of starting since the computer started.
+#
+# Then dice-session (inside either) shows the desktop. DICE_COMPOSITOR says which it's in.
+SETTINGS=/etc/dice/settings.json
+DICE=$(cd "$(dirname "$0")/.." && pwd)
+get() { python3 -c "import json,sys;d=json.load(open('$SETTINGS'));v=d$1;print(v if v is not None else '')" 2>/dev/null; }
+
+# the keyboard's layout, for the compositor and everything on it
+if [ -f /etc/default/keyboard ]; then
+  . /etc/default/keyboard
+  export XKB_DEFAULT_LAYOUT="$XKBLAYOUT" XKB_DEFAULT_VARIANT="$XKBVARIANT" XKB_DEFAULT_OPTIONS="$XKBOPTIONS"
+fi
+
+# labwc's tries since the computer started ("<boot id> <how many stopped straight away>")
+TRIES="$HOME/.config/dice/labwc-tries"
+BOOT=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)
+N=0
+if [ -f "$TRIES" ]; then
+  read -r B C < "$TRIES" || true
+  [ "$B" = "$BOOT" ] && N=${C:-0}
+fi
+
+# labwc 0.7.2 or newer: older ones can't keep the desktop underneath the windows
+LABWC_OK=0
+if command -v labwc >/dev/null 2>&1; then
+  V=$(labwc --version 2>/dev/null | sed -n 's/^labwc \([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2 \3/p' | head -n 1)
+  if [ -n "$V" ]; then
+    set -- $V
+    [ "$1" -gt 0 ] || [ "$2" -gt 7 ] || { [ "$2" -eq 7 ] && [ "$3" -ge 2 ]; } && LABWC_OK=1
+  fi
+fi
+
+if [ "$(get "['screen']['windows']")" != "False" ] && [ "$LABWC_OK" = 1 ] && [ "$N" -lt 2 ]; then
+  export DICE_COMPOSITOR=labwc
+  START=$(date +%s)
+  labwc -C "$DICE/labwc" -s "$DICE/bin/dice-session"
+  CODE=$?
+  if [ $(( $(date +%s) - START )) -lt 60 ]; then
+    mkdir -p "$HOME/.config/dice"
+    echo "$BOOT $((N + 1))" > "$TRIES"
+    echo "dice-compositor: labwc stopped straight away ($CODE); try $((N + 1))" >&2
+  fi
+  exit "$CODE"
+fi
+
+[ "$N" -ge 2 ] && echo "dice-compositor: labwc didn't start twice; full screen (cage) until the computer restarts" >&2
+export DICE_COMPOSITOR=cage
+exec cage -s -- "$DICE/bin/dice-session"

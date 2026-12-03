@@ -209,6 +209,17 @@
     } catch (e) { /* some browsers won't: the picture still works */ }
   }
 
+  async function picture(sess, on) {
+    const v = sess.pc && sess.pc.getSenders().find((x) => x.track && x.track.kind === 'video');
+    if (!v) return;
+    try {
+      const p = v.getParameters();
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      p.encodings.forEach((e) => { e.active = on; });
+      await v.setParameters(p);
+    } catch (e) { /* this browser can't pause it: the picture just keeps coming */ }
+  }
+
   // ---- a laptop says hello ----
   async function offer(x) {
     const c = conf();
@@ -245,7 +256,8 @@
     await pc.setLocalDescription(answer);
     await new Promise((ok) => { if (pc.iceGatheringState === 'complete') return ok(); const t = setTimeout(ok, 3500); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } }); });
     sess.state = 'answered'; tell();
-    await reply(x.v, { t: 'answer', sdp: pc.localDescription.sdp, name: LK.name() });
+    // (and how big this screen is, so the laptop's pointer moves at the same speed in Control)
+    await reply(x.v, { t: 'answer', sdp: pc.localDescription.sdp, name: LK.name(), screen: [Math.round(screen.width * devicePixelRatio), Math.round(screen.height * devicePixelRatio)] });
     // nobody came: let go
     setTimeout(() => { if (S.session === sess && sess.state !== 'connected') end(); }, 45000);
   }
@@ -279,6 +291,9 @@
     try { m = JSON.parse(data); } catch (e) { return; }
     if (!m || typeof m.t !== 'string') return;
     if (m.t === 'q') { setQuality(sess, String(m.q)); conf().quality = String(m.q); return; }
+    // the laptop doesn't need the picture just now (it's controlling this screen from beside it, like
+    // Deskflow, or seeing it through an HDMI capture adapter): send none until it asks again
+    if (m.t === 'pic') { picture(sess, m.on !== false); return; }
     if (m.t === 'bye') { end(); return; }
     if (!conf().control) return;
     sess.lastInput = Date.now();

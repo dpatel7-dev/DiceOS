@@ -1,11 +1,13 @@
 #!/bin/sh
-# dice-session: runs inside cage (the screen's Wayland compositor) as the person
-# using the Pi, and shows the DiceOS desktop full screen in Chromium.
+# dice-session: runs inside the screen's Wayland compositor (labwc, with apps in windows; or cage, one
+# thing at a time; bin/dice-compositor picks) as the person using the computer, and shows the DiceOS
+# desktop in Chromium, full screen, underneath everything else.
 SETTINGS=/etc/dice/settings.json
 get() { python3 -c "import json,sys;d=json.load(open('$SETTINGS'));v=d$1;print(v if v is not None else '')" 2>/dev/null; }
 
-# keyboard layout for Wayland apps
+# keyboard layout for Wayland apps (dice-compositor sets it for the compositor too)
 if [ -f /etc/default/keyboard ]; then . /etc/default/keyboard; export XKB_DEFAULT_LAYOUT="$XKBLAYOUT" XKB_DEFAULT_VARIANT="$XKBVARIANT"; fi
+COMPOSITOR=${DICE_COMPOSITOR:-cage}
 
 # turn the screen if asked (for touch screens mounted sideways)
 ROT=$(get "['screen']['rotate']")
@@ -27,9 +29,10 @@ if grep -qa "Raspberry Pi" /proc/device-tree/model 2>/dev/null && [ "$(get "['sc
 fi
 
 # where the screen is, for apps Prism opens on top (Flathub apps, Moonlight, VLC): Wayland, and
-# X11 through Xwayland for the apps that only speak X11 (cage starts it when one connects)
+# X11 through Xwayland for the apps that only speak X11 (the compositor starts it when one connects),
+# and which compositor it is (in windows, Prism opens TV apps in a window too)
 if [ -n "$XDG_RUNTIME_DIR" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
-  { echo "WAYLAND_DISPLAY=$WAYLAND_DISPLAY"; echo "DISPLAY=$DISPLAY"; } > "$XDG_RUNTIME_DIR/dice-display.tmp" && mv "$XDG_RUNTIME_DIR/dice-display.tmp" "$XDG_RUNTIME_DIR/dice-display"
+  { echo "WAYLAND_DISPLAY=$WAYLAND_DISPLAY"; echo "DISPLAY=$DISPLAY"; echo "COMPOSITOR=$COMPOSITOR"; } > "$XDG_RUNTIME_DIR/dice-display.tmp" && mv "$XDG_RUNTIME_DIR/dice-display.tmp" "$XDG_RUNTIME_DIR/dice-display"
 fi
 
 CHROME=$(command -v chromium || command -v chromium-browser)
@@ -51,10 +54,19 @@ GPU="$GPU --disable-background-timer-throttling --disable-renderer-backgrounding
 # dice-keepup waits for the system helper, starts Chromium and makes sure the desktop really comes up:
 # if it doesn't (or goes quiet), it starts it again, and after two tries without the graphics chip
 PROFILE="$HOME/.config/dice/shell"
-# shellcheck disable=SC2086
-exec python3 "$DICE/bin/dice-keepup" --profile "$PROFILE" -- "$CHROME" --kiosk --app=http://127.0.0.1:7070/ --ozone-platform=wayland $SHIELD $GPU \
-  --user-data-dir="$PROFILE" --no-first-run --noerrdialogs --disable-infobars \
-  --disable-session-crashed-bubble --disable-features=Translate,MediaRouter,HardwareMediaKeyHandling,DisableLoadExtensionCommandLineSwitch,IntensiveWakeUpThrottling --password-store=basic --enable-speech-dispatcher \
-  --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 --enable-features=OverlayScrollbar,WebRtcPipeWireCapturer \
-  --touch-events=enabled --overscroll-history-navigation=0 \
-  --auto-accept-this-tab-capture
+desktop() {
+  # shellcheck disable=SC2086
+  python3 "$DICE/bin/dice-keepup" --profile "$PROFILE" -- "$CHROME" --kiosk --app=http://127.0.0.1:7070/ --ozone-platform=wayland $SHIELD $GPU \
+    --user-data-dir="$PROFILE" --no-first-run --noerrdialogs --disable-infobars \
+    --disable-session-crashed-bubble --disable-features=Translate,MediaRouter,HardwareMediaKeyHandling,DisableLoadExtensionCommandLineSwitch,IntensiveWakeUpThrottling --password-store=basic --enable-speech-dispatcher \
+    --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 --enable-features=OverlayScrollbar,WebRtcPipeWireCapturer \
+    --touch-events=enabled --overscroll-history-navigation=0 \
+    --auto-accept-this-tab-capture
+}
+if [ "$COMPOSITOR" = labwc ]; then
+  # In windows, the desktop is one of them (always underneath: labwc/rc.xml). If it ever stops, it starts
+  # again by itself, and the windows on top of it stay open.
+  while :; do desktop; sleep 1; done
+fi
+# (cage: when the desktop stops, so does the screen, and systemd starts it all again)
+desktop

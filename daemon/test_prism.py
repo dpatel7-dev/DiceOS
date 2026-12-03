@@ -1030,6 +1030,7 @@ class LensTest(unittest.TestCase):
                 return {'ok': True}
         me = __import__('types').SimpleNamespace(apps=Apps(), settings_path=os.path.join(home, 'settings.json'))
         me.chromium = lambda: ('/usr/bin/chromium', 'root', {'HOME': home}, home)
+        me.windowed = lambda: False
         me.lens = lambda url=None: prism.System.lens(me, url)
         return me, launched, home
 
@@ -1062,6 +1063,13 @@ class LensTest(unittest.TestCase):
         self.assertEqual(tv['kind'], 'tvapp')
         self.assertIn('--kiosk', tv['args'])
         self.assertIn('--user-data-dir=%s/.config/dice/apps/www.netflix.com' % home, tv['args'])
+        # with apps in windows (labwc): a TV app is a big window with a close button, not a screen with no way out
+        me.windowed = lambda: True
+        prism.System.open_url(me, 'https://www.netflix.com/', full=True, name='Netflix')
+        self.assertNotIn('--kiosk', launched[-1]['args'])
+        self.assertIn('--start-maximized', launched[-1]['args'])
+        self.assertEqual(launched[-1]['kind'], 'tvapp')
+        me.windowed = lambda: False
         prism.System.open_url(me, 'https://play.geforcenow.com/', app=True)
         self.assertIn('--app=https://play.geforcenow.com/', launched[-1]['args'])
         self.assertEqual(launched[-1]['kind'], 'web')
@@ -1137,10 +1145,38 @@ class LensTest(unittest.TestCase):
                      'aadcdn.msauth.net', 'aadcdn.msftauth.net', 'logincdn.msftauth.net', 'acctcdn.msauth.net', 'appleid.apple.com'):
             self.assertFalse([d for d in listed if host == d or host.endswith('.' + d)], host)
 
+    def test_apps_in_windows(self):
+        # labwc: apps in windows over the Dice desktop; cage if it isn't there, or didn't start twice
+        comp = prism.read(os.path.join(self.REPO, 'bin', 'dice-compositor'))
+        self.assertIn('labwc -C "$DICE/labwc" -s "$DICE/bin/dice-session"', comp)
+        self.assertIn('exec cage -s -- "$DICE/bin/dice-session"', comp)
+        self.assertIn('"$N" -lt 2', comp)
+        self.assertIn("['screen']['windows']", comp)
+        unit = prism.read(os.path.join(self.REPO, 'system', 'dice-session@.service'))
+        self.assertIn('ExecStart=/opt/dice/bin/dice-compositor', unit)
+        # the desktop is always underneath, with no frame, and not in Alt + Tab
+        import xml.etree.ElementTree as ET
+        rc = ET.parse(os.path.join(self.REPO, 'labwc', 'rc.xml')).getroot()
+        rule = rc.find('windowRules/windowRule')
+        self.assertTrue(__import__('fnmatch').fnmatch('chrome-127.0.0.1__-Default', rule.get('identifier')))
+        self.assertFalse(__import__('fnmatch').fnmatch('chromium', rule.get('identifier')))      # (Lens isn't)
+        self.assertEqual(rule.find('action').get('name'), 'ToggleAlwaysOnBottom')
+        self.assertEqual((rule.get('serverDecoration'), rule.get('skipWindowSwitcher')), ('no', 'yes'))
+        keys = {k.get('key'): k.find('action').get('name') for k in rc.find('keyboard')}
+        self.assertEqual(keys['A-Tab'], 'NextWindow')
+        self.assertNotIn('W-Return', keys)                                                       # (labwc's terminal key)
+        self.assertIsNone(rc.find('keyboard/default'))
+        menu = prism.read(os.path.join(self.REPO, 'labwc', 'menu.xml'))
+        self.assertNotIn('<item', menu)                                                            # (no Exit in it)
+        # in windows, the desktop starts again by itself when it stops, and the windows stay
+        session = prism.read(os.path.join(self.REPO, 'bin', 'dice-session'))
+        self.assertIn('while :; do desktop; sleep 1; done', session)
+        self.assertIn('COMPOSITOR=$COMPOSITOR', session)
+
     def test_windows_draw_their_own_close_button(self):
-        with open(os.path.join(self.REPO, 'system', 'dice-session@.service')) as f:
-            unit = f.read()
-        line = next(l for l in unit.splitlines() if l.startswith('ExecStart='))
+        # cage (when it's used) runs without -d, so windows on top draw their own close button
+        comp = prism.read(os.path.join(self.REPO, 'bin', 'dice-compositor'))
+        line = next(l for l in comp.splitlines() if l.startswith('exec cage'))
         self.assertIn('cage -s --', line)
         self.assertNotIn(' -d ', line)
 

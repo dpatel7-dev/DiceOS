@@ -17,7 +17,8 @@ StandardInput=tty-fail
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
-# (without cage's -d, windows on top of Dice draw their own close button: Lens has one, top right)
-ExecStart=/usr/bin/cage -s -- /opt/dice/bin/dice-session
+# the screen: labwc (apps in windows, over the Dice desktop) or cage (one thing at a time); see
+# bin/dice-compositor. (cage runs without -d, so windows on top draw their own close button.)
+ExecStart=/opt/dice/bin/dice-compositor
 Restart=always
 RestartSec=2

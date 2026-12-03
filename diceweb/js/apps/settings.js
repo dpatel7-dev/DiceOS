@@ -548,6 +548,10 @@
           const native = ((D.sys.settings.screen || {}).resolution) === 'native';
           pane.appendChild(row('Full resolution on a 4K TV', 'Off: a Raspberry Pi draws at 1080p and the TV makes it big, which keeps everything smooth. On: sharper, but slower. Takes effect when the desktop restarts.', sw(native, (v) => D.sys.saveSettings({ screen: Object.assign({}, D.sys.settings.screen, { resolution: v ? 'native' : '' }) }), 'disp:4k', 'Full resolution')));
         }
+        // apps on top of Dice: in windows you can move, resize and close (labwc), or one at a time, full screen (cage)
+        const win = ((D.sys.settings.screen || {}).windows) !== false;
+        pane.appendChild(row('Apps open', 'In windows: Lens, Store apps and games get a window with a title bar, over the Dice desktop; Alt + Tab goes between them. Full screen: one thing at a time, which suits a TV and a remote. Takes effect when the desktop restarts.',
+          seg([[true, 'In windows'], [false, 'Full screen']], win, (v) => D.sys.saveSettings({ screen: Object.assign({}, D.sys.settings.screen, { windows: v }) }), 'disp:win')));
         const rs = h('<button class="b small" data-nav data-key="disp:restart">' + D.glyph('restart', 2) + 'Restart desktop</button>');
         rs.onclick = () => D.sys.power('restart-desktop');
         pane.appendChild(row('Restart the desktop', 'Reloads Dice without restarting the computer.', rs));

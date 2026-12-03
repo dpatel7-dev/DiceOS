@@ -1,0 +1,29 @@
+# labwc's colours for DiceOS's windows: clear glass, with a soft lilac edge on the one you're using
+# (the same lilac as Lens)
+border.width: 1
+padding.width: 10
+padding.height: 7
+window.active.border.color: #b8b0e6
+window.inactive.border.color: #d6d3e4
+window.active.title.bg.color: #f3effc
+window.inactive.title.bg.color: #f7f6fb
+window.active.label.text.color: #1b1f30
+window.inactive.label.text.color: #8a8ea3
+window.label.text.justify: center
+window.active.button.unpressed.image.color: #3e4668
+window.inactive.button.unpressed.image.color: #a3a7ba
+window.button.width: 28
+window.button.spacing: 2
+window.active.shadow.size: 28
+window.inactive.shadow.size: 14
+window.active.shadow.color: #0c122a59
+window.inactive.shadow.color: #0c122a33
+menu.items.bg.color: #f7f6fb
+menu.items.text.color: #1b1f30
+menu.items.active.bg.color: #6b7bd8
+menu.items.active.text.color: #ffffff
+menu.border.color: #d6d3e4
+osd.bg.color: #f7f6fb
+osd.border.color: #b8b0e6
+osd.label.text.color: #1b1f30
+osd.window-switcher.item.active.border.color: #6b7bd8

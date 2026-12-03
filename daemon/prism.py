@@ -125,7 +125,7 @@ def user_env(user):
             if name.startswith('wayland-') and not name.endswith('.lock'):
                 env['WAYLAND_DISPLAY'] = name
                 break
-        # where the desktop's screen is, as dice-session wrote it from inside cage: Wayland, and X11
+        # where the desktop's screen is, as dice-session wrote it from inside the compositor: Wayland, and X11
         # (Xwayland) for the apps that only speak X11 (lots of Flathub's games, Steam, older apps)
         for line in read(os.path.join(run_dir, 'dice-display')).splitlines():
             k, _, v = line.partition('=')
@@ -135,6 +135,19 @@ def user_env(user):
             env['DISPLAY'] = ':0'
         env['XDG_SESSION_TYPE'] = 'wayland'
     return env
+
+
+def compositor(user=None):
+    """'labwc' (apps in windows) or 'cage' (one thing at a time, full screen), as dice-session wrote it."""
+    try:
+        uid = pwd.getpwnam(user or desktop_user()).pw_uid
+    except KeyError:
+        return 'cage'
+    for line in read('/run/user/%d/dice-display' % uid).splitlines():
+        k, _, v = line.partition('=')
+        if k == 'COMPOSITOR' and v in ('labwc', 'cage'):
+            return v
+    return 'cage'
 
 
 def read(path, default=''):
@@ -2037,6 +2050,9 @@ class System:
         return {'ok': True}
 
     # -- opening the real web browser over the desktop --
+    def windowed(self):
+        return compositor() == 'labwc'
+
     def chromium(self):
         """The browser, the person it runs as, their environment and home."""
         user = desktop_user()
@@ -2084,7 +2100,12 @@ class System:
             profile = '%s/.config/dice/apps/%s' % (home, re.sub(r'[^a-z0-9.-]', '', host.lower())[:60] or 'app')
         args = [browser, '--ozone-platform=wayland', '--user-data-dir=' + profile, '--no-first-run', '--password-store=basic',
                 '--autoplay-policy=no-user-gesture-required'] + gpu_args(self.settings_path) + extension_args(app=True)
-        args += ['--app=' + url, '--start-fullscreen', '--kiosk'] if full else ['--app=' + url]
+        if full and self.windowed():
+            # with apps in windows: a big window of its own, with a title bar and a close button (its
+            # video goes full screen with the site's own button, and Esc brings it back)
+            args += ['--app=' + url, '--start-maximized']
+        else:
+            args += ['--app=' + url, '--start-fullscreen', '--kiosk'] if full else ['--app=' + url]
         return self.apps.launch(args, (name or host)[:60], 'tvapp' if full else 'web', url)
 
     # -- a link from another app: it opens in Lens --

@@ -1,0 +1,53 @@
+<?xml version="1.0"?>
+<!--
+  labwc, DiceOS's windows: bin/dice-compositor starts it with -C pointing here.
+  Apps open in windows with a title bar (move, maximise, close) over the Dice desktop. The desktop
+  is a window too: always underneath, never in Alt + Tab, with no frame around it.
+-->
+<labwc_config>
+  <core>
+    <decoration>server</decoration>
+    <gap>0</gap>
+    <reuseOutputMode>yes</reuseOutputMode>
+  </core>
+  <placement>
+    <policy>center</policy>
+  </placement>
+  <theme>
+    <name></name>
+    <cornerRadius>12</cornerRadius>
+    <dropShadows>yes</dropShadows>
+    <font place="ActiveWindow"><name>sans</name><size>11</size><weight>bold</weight></font>
+    <font place="InactiveWindow"><name>sans</name><size>11</size></font>
+    <font place="MenuItem"><name>sans</name><size>11</size></font>
+    <font place="OnScreenDisplay"><name>sans</name><size>12</size></font>
+  </theme>
+  <windowSwitcher show="yes" preview="yes" outlines="yes" />
+  <focus>
+    <followMouse>no</followMouse>
+    <raiseOnFocus>no</raiseOnFocus>
+  </focus>
+  <snapping>
+    <range>12</range>
+    <topMaximize>yes</topMaximize>
+  </snapping>
+  <!-- only these (no terminal on Super + Enter, no "exit" key): the rest is Dice's -->
+  <keyboard>
+    <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow" /></keybind>
+    <keybind key="A-F4"><action name="Close" /></keybind>
+    <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
+    <keybind key="W-Down"><action name="UnMaximize" /></keybind>
+    <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
+    <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
+  </keyboard>
+  <mouse>
+    <default />
+  </mouse>
+  <windowRules>
+    <!-- the Dice desktop (Chromium's window for http://127.0.0.1:7070/) -->
+    <windowRule identifier="*127.0.0.1__*" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes">
+      <action name="ToggleAlwaysOnBottom" />
+    </windowRule>
+  </windowRules>
+</labwc_config>
