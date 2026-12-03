@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.12.1
+
+- **Dice Cloud PC games draw on the graphics card.** Before, `--gaming` only installed Sunshine, and the desktop it streamed was a screen in memory drawn by the processor, far too slow for games. Now `--gaming` gets NVIDIA's driver if it's missing (then asks for a restart and the same line again), runs Xorg on the card with a 1920 x 1080 screen in memory (`dice-gpu-x.service`, `/etc/X11/dice-gpu.conf`), puts the desktop on that screen (the browser still sees it, through x11vnc), and adds Steam (with the card's 32-bit drawing) and Sunshine as a service, with sound, and the keyboard, mouse and controllers through uinput.
+- Sunshine's page answers that computer only (`origin_web_ui_allowed = pc`). The Dice Cloud server (1.1.0) hands it the PIN DiceGaming shows (`POST /api/pin`, with the key), so pairing needs nothing typed and nothing extra open to the internet. `/api/status` says which graphics card it has.
+- DiceWeb 2.12.1: Dice Cloud PC says where to rent one for games, and DiceGaming pairs with it by itself.
+
 ## 2.12.0
 
 - **Why apps aren't in windows, in plain words.** Prism checks what's running the screen (labwc or cage), which labwc is installed and which apt could get, and whether labwc stopped as it started (with the last thing it said). Settings, Screen shows it, with a button for what's next: Get it (or the newer one), Restart desktop, or Try again. `/api/windows`.

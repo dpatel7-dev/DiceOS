@@ -112,7 +112,10 @@
             '<button class="b small" data-nav data-key="dg:hmore:' + esc(x.host) + '">' + D.glyph('dots', 2) + 'More</button></div>';
           if (pairing && pairing.host === x.host) {
             const j = jobs['pair:' + x.host];
-            out += '<div class="dg-pair"><p>On the gaming PC, open Sunshine (in its browser: <code>https://localhost:47990</code>), go to <b>PIN</b>, and type:</p><div class="dg-pin">' + esc(pairing.pin) + '</div>' +
+            out += '<div class="dg-pair">' + (pairing.cloud
+              ? '<p>Pairing with your Dice Cloud PC. It takes the PIN by itself, so there\'s nothing to type.</p>'
+              : '<p>On the gaming PC, open Sunshine (in its browser: <code>https://localhost:47990</code>), go to <b>PIN</b>, and type:</p><div class="dg-pin">' + esc(pairing.pin) + '</div>') +
+              (pairing.error ? '<p class="dg-err">' + esc(pairing.error) + '</p>' : '') +
               (j && j.state === 'failed' ? '<p class="dg-err">' + esc(j.error) + '</p><button class="b small" data-nav data-key="dg:pair:' + esc(x.host) + '">Try again</button>' : '<p class="muted">Waiting for the PC…</p>') + '</div>';
           } else if (info.busy && !info.games) out += '<p class="muted">Asking it for its games…</p>';
           else if (info.ok) {
@@ -134,7 +137,7 @@
         out += '<section class="dg-sec"><div class="dg-h2"><h2>Play in the cloud</h2></div><p class="muted dg-sub">Each opens in its own window and needs your own account there (some need a subscription).' + (os ? ' Home on the remote comes back.' : '') + '</p><div class="dg-clouds" data-row>' +
           CLOUD.map((s) => '<button class="dg-cloud" data-nav data-key="dg:cloud:' + s.id + '" data-a="Open" style="--gc:' + s.c + '"><span class="dg-cico"><b>' + s.mono + '</b></span><span class="dg-cn">' + esc(s.name) + '</span><small>' + esc(s.about) + '</small></button>').join('') + '</div>' +
           minecraft() +
-                    (D.app('cloudpc') ? '<div class="dg-card glass dg-cpc"><b>Or your own Dice Cloud PC</b><p>A whole computer in the cloud that\'s yours: rent one with a graphics card by the hour, put DiceOS\'s Cloud PC kit on it, and its games and desktop stream here. It\'s your Dice Cloud storage too.</p><button class="b small go" data-nav data-key="dg:cpc">' + D.glyph('cloud', 2) + 'Open Dice Cloud PC</button></div>' : '') + '</section>';
+                    (D.app('cloudpc') ? '<div class="dg-card glass dg-cpc"><b>Or your own Dice Cloud PC</b><p>A whole computer in the cloud that\'s yours: rent one with an NVIDIA graphics card by the hour (from about $0.10 to $0.76 an hour), put DiceOS\'s Cloud PC kit on it with one line, and its Steam games and desktop stream here. DiceGaming pairs with it by itself. It\'s your Dice Cloud storage too.</p><button class="b small go" data-nav data-key="dg:cpc">' + D.glyph('cloud', 2) + 'Open Dice Cloud PC</button></div>' : '') + '</section>';
         out += pcPart;
         // ---- how to set up the PC ----
         if (g.hosts.length || showPc) out += '<section class="dg-sec"><div class="dg-h2"><h2>Setting up a gaming PC</h2></div><ol class="dg-steps">' +
@@ -189,12 +192,29 @@
       await look(host);
       paint();
     }
+    // a Dice Cloud PC takes the PIN itself: its Dice Cloud server hands it to Sunshine (cloudpc/install.sh)
+    const cloudOf = (host) => (D.cloudpc ? D.cloudpc.list() : []).find((pc) => { try { return new URL(pc.url).hostname === host; } catch (e) { return false; } });
     async function pair(host) {
       const pin = String(1000 + Math.floor(Math.random() * 9000));
-      pairing = { host, pin };
+      const pc = cloudOf(host);
+      pairing = { host, pin, cloud: !!pc };
       await D.sys.post('/api/games', { action: 'pair', host, pin });
       status = await D.sys.get('/api/apps').catch(() => status);
       paint();
+      if (pc) givePin(pc, host, pin);
+    }
+    async function givePin(pc, host, pin) {
+      // (Moonlight asks first, then Sunshine can take it: so a moment's wait, and again until it does)
+      for (let i = 0; i < 24 && alive && pairing && pairing.host === host && pairing.pin === pin; i++) {
+        await new Promise((r) => setTimeout(r, i ? 2500 : 1500));
+        try {
+          const r = await fetch(pc.url + '/api/pin', { method: 'POST', headers: { 'X-Dice-Key': pc.key, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin, name: (D.sys && D.sys.info && D.sys.info.host) || 'DiceOS' }) });
+          const j = await r.json().catch(() => ({}));
+          if (j.ok) return;
+          if (r.status === 401 || r.status === 409) { if (pairing) { pairing.error = j.error || 'Your Cloud PC didn\'t take its key.'; paint(); } return; }
+        } catch (e) { /* not reachable this moment: again */ }
+      }
     }
     async function hostMore(host) {
       const v = await D.ask({ title: host, buttons: [{ label: 'Stop the game on it', value: 'quit', go: true }, { label: 'Pair again', value: 'pair' }, { label: 'Take it off this list', value: 'rm', danger: true }, { label: 'Cancel', value: null }] });

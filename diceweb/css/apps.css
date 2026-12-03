@@ -1163,6 +1163,13 @@ html[data-input="pad"] .dca-file, html[data-input="remote"] .dca-file { width: 2
 .cpc-line { display: flex; gap: 10px; align-items: center; margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .cpc-line code { flex: 1; min-width: 0; font: .86rem/1.4 var(--mono); word-break: break-all; user-select: all; -webkit-user-select: all; }
 .cpc-how .dg-steps b { color: var(--ink); }
+.cpc-sub { margin: -4px 0 12px; max-width: 52em; }
+.cpc-rent { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.cpc-co { padding: 18px 20px; border-radius: 20px; display: grid; gap: 6px; align-content: start; justify-items: start; }
+.cpc-co b { font: 500 1.2rem/1.1 var(--pixel); }
+.cpc-co span { color: var(--ink); }
+.cpc-co .cpc-price { font-family: var(--pixel); color: color-mix(in oklab, #3550b8 55%, var(--ink)); }
+.cpc-co small { color: var(--muted); line-height: 1.4; margin-bottom: 6px; }
 /* (2.7) a window being dragged: its own layer, and nothing inside reacts to the pointer passing over */
 .win.dragging { will-change: translate; }
 .win.dragging .wbody { pointer-events: none; }

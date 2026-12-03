@@ -10,6 +10,7 @@ for the Dice Cloud PC app. It speaks plain HTTP on 127.0.0.1; Caddy puts HTTPS i
 (see install.sh). Every request needs the key that install.sh made (the X-Dice-Key header).
 
     GET    /api/status                        this computer, its room, its desktop and games
+    POST   /api/pin       {pin, name}         pair DiceGaming (Moonlight) with this computer's Sunshine
     GET    /dice/cloud/<box>/files            the parts kept, and how much room is used
     PUT    /dice/cloud/<box>/files/<part>     a part (up to 4 MB)
     GET    /dice/cloud/<box>/files/<part>     a part
@@ -22,11 +23,16 @@ import json
 import os
 import re
 import shutil
+import base64
 import socket
+import ssl
+import subprocess
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 PART_MAX = 4 * 1024 * 1024 + 4096
 BOX = re.compile(r'^/dice/cloud/([0-9a-f]{32})/files(?:/([0-9a-f]{32}))?$')
 STARTED = time.time()
@@ -97,6 +103,49 @@ def has_gaming():
     return bool(shutil.which('sunshine'))
 
 
+def gpu_name():
+    """The graphics card's name (NVIDIA's), or ''."""
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-gpu=name', '--format=csv,noheader'], capture_output=True, text=True, timeout=5).stdout
+        return out.strip().splitlines()[0][:60] if out.strip() else ''
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return ''
+
+
+# Sunshine's own page only answers this computer (origin_web_ui_allowed = pc), so it isn't open to the
+# internet; its name and password (install.sh made them) let this server hand it the PIN DiceGaming shows.
+SUNSHINE = '/etc/dice-cloud/sunshine.json'
+
+
+def sunshine_login(path=SUNSHINE):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return d if d.get('user') and d.get('password') else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def give_pin(pin, name, login, opener=None):
+    """Hand Sunshine the PIN Moonlight is waiting with. True if it took it."""
+    url = 'https://127.0.0.1:%d/api/pin' % int(login.get('port') or 47990)
+    req = urllib.request.Request(url, data=json.dumps({'pin': pin, 'name': name}).encode(), method='POST', headers={
+        'Content-Type': 'application/json',
+        'Authorization': 'Basic ' + base64.b64encode(('%s:%s' % (login['user'], login['password'])).encode()).decode()})
+    if opener is None:
+        # (Sunshine on this same computer, with the certificate it made for itself: nothing else is asked)
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        opener = lambda r: urllib.request.urlopen(r, timeout=8, context=ctx)  # noqa: E731
+    try:
+        with opener(req) as r:
+            body = json.loads(r.read().decode() or '{}')
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+    return body.get('status') in (True, 'true')
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'DiceCloudPC/' + VERSION
     protocol_version = 'HTTP/1.1'
@@ -107,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
     # -- answers --
     def cors(self):
         self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, PUT, DELETE, OPTIONS')
+        self.send_header('Access-Control-Allow-Methods', 'GET, PUT, POST, DELETE, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Dice-Key')
         self.send_header('Access-Control-Max-Age', '600')
 
@@ -157,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
                 load = None
             return self.send_json(200, {'ok': True, 'kind': 'dice-cloud-pc', 'version': VERSION, 'name': cfg['name'], 'uptime': int(time.time() - STARTED),
                                         'storage': {'used': u, 'quota': q}, 'desktop': has_desktop(), 'login': desktop_login() if has_desktop() else None,
-                                        'gaming': has_gaming(), 'load': load, 'cpus': os.cpu_count()})
+                                        'gaming': has_gaming(), 'gpu': gpu_name() if has_gaming() else '', 'load': load, 'cpus': os.cpu_count()})
         m = BOX.match(path)
         if not m:
             return self.send_json(404, {'error': 'Not here.'})
@@ -186,6 +235,25 @@ class Handler(BaseHTTPRequestHandler):
         self.cors()
         self.end_headers()
         self.wfile.write(data)
+
+    def do_POST(self):
+        if not self.allowed():
+            return
+        if self.path.split('?', 1)[0] != '/api/pin':
+            return self.send_json(404, {'error': 'Not here.'})
+        try:
+            n = min(int(self.headers.get('Content-Length') or 0), 4096)
+            b = json.loads(self.rfile.read(n).decode() or '{}')
+        except (ValueError, UnicodeDecodeError):
+            return self.send_json(400, {'error': 'That isn\'t JSON.'})
+        pin, name = str(b.get('pin') or ''), re.sub(r'[^\w .\'-]', '', str(b.get('name') or 'DiceOS'))[:40] or 'DiceOS'
+        if not re.fullmatch(r'\d{4}', pin):
+            return self.send_json(400, {'error': 'A PIN is 4 numbers.'})
+        login = sunshine_login(self.server.sunshine)
+        if (not has_gaming() and not self.server.sunshine_opener) or not login:
+            return self.send_json(409, {'ok': False, 'error': 'Games aren\'t set up on it yet: run the setup again with --gaming at the end.'})
+        ok = give_pin(pin, name, login, self.server.sunshine_opener)
+        return self.send_json(200, {'ok': ok, 'error': '' if ok else 'Sunshine didn\'t take the PIN yet (DiceGaming tries again).'})
 
     def do_PUT(self):
         if not self.allowed():
@@ -233,6 +301,8 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(cfg, host='127.0.0.1', port=8790):
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.cfg = cfg
+    srv.sunshine = SUNSHINE
+    srv.sunshine_opener = None  # (the tests give a pretend Sunshine)
     srv.daemon_threads = True
     os.makedirs(cfg['data'], exist_ok=True)
     return srv

@@ -1,4 +1,5 @@
 """Tests for dice-cloud-server (run: python3 -m unittest test_cloud_server, in this folder)."""
+import base64
 import http.client
 import importlib.machinery
 import importlib.util
@@ -70,6 +71,43 @@ class CloudServer(unittest.TestCase):
         self.assertEqual(code, 204)
         self.assertIn('X-Dice-Key', h['Access-Control-Allow-Headers'])
         self.assertEqual(h['Access-Control-Allow-Origin'], '*')
+        self.assertIn('POST', h['Access-Control-Allow-Methods'])
+
+    def test_hands_sunshine_the_pin(self):
+        # a pretend Sunshine on this computer: it takes 1234 once Moonlight is waiting
+        sent = []
+
+        class Answer:
+            def __init__(self, body):
+                self.body = body
+            def read(self):
+                return self.body
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        def sunshine(r):
+            sent.append((r.full_url, r.get_header('Authorization'), json.loads(r.data)))
+            return Answer(b'{"status": true}' if json.loads(r.data)['pin'] == '1234' else b'{"status": false}')
+        login = os.path.join(self.dir, 'sunshine.json')
+        self.srv.sunshine, self.srv.sunshine_opener = login, sunshine
+        try:
+            pin = lambda p: self.req('POST', '/api/pin', json.dumps({'pin': p, 'name': 'Living room <Dice>'}).encode())  # noqa: E731
+            self.assertEqual(pin('1234')[0], 409)                     # games not set up: no Sunshine login yet
+            with open(login, 'w') as f:
+                json.dump({'user': 'dice', 'password': 'pw', 'port': 47990}, f)
+            code, body, _ = pin('1234')
+            self.assertEqual((code, json.loads(body)['ok']), (200, True))
+            url, auth, b = sent[-1]
+            self.assertEqual(url, 'https://127.0.0.1:47990/api/pin')   # only ever this computer's own Sunshine
+            self.assertEqual(auth, 'Basic ' + base64.b64encode(b'dice:pw').decode())
+            self.assertEqual(b, {'pin': '1234', 'name': 'Living room Dice'})
+            self.assertFalse(json.loads(pin('9999')[1])['ok'])         # not the one Moonlight's waiting with
+            self.assertEqual(pin('12ab')[0], 400)
+            self.assertEqual(self.req('POST', '/api/pin', b'{"pin": "1234"}', key='nope')[0], 401)
+        finally:
+            self.srv.sunshine, self.srv.sunshine_opener = dcs.SUNSHINE, None
 
 
 if __name__ == '__main__':

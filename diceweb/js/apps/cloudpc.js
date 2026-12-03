@@ -4,11 +4,26 @@
 // (DiceOS's cloudpc/install.sh). Then add it here with its address and key, and:
 //   - Dice Cloud keeps your files on it, with all the room its disk has (still locked here first);
 //   - its desktop opens on the TV or the desktop (in the browser, behind a password);
-//   - on the desktop, DiceGaming plays its games (with a graphics card and Sunshine).
+//   - on the desktop, DiceGaming plays its games (with an NVIDIA graphics card: --gaming sets up the card,
+//     Steam and Sunshine, and DiceGaming pairs with it by itself).
+//
+// Where to rent one: RENT, below (prices as of December 2026; the companies change them).
 (function () {
   'use strict';
   const D = window.Dice, h = D.h, esc = D.esc;
   const LINE = 'curl -fsSL https://raw.githubusercontent.com/dpatel7-dev/DiceOS/main/cloudpc/install.sh | sudo sh -s -- --desktop';
+  // computers with a graphics card that streams games (an NVIDIA card with a video encoder: not the
+  // A100, H100 or H200, which have none), near the US East Coast where there's a choice
+  const RENT = [
+    { name: 'Google Cloud', what: 'g2-standard-4: NVIDIA L4, 4 processors, 16 GB', price: 'about $0.71 an hour', where: 'us-east4 (Virginia)',
+      note: 'New projects ask for graphics card quota first (IAM, Quotas: "GPUs (all regions)").', url: 'https://cloud.google.com/compute/docs/gpus' },
+    { name: 'Amazon Web Services', what: 'g4dn.xlarge: NVIDIA T4, 4 processors, 16 GB', price: 'about $0.53 an hour, Spot about $0.23', where: 'us-east-1 (Virginia)',
+      note: 'New accounts ask for "Running On-Demand G and VT instances" quota first.', url: 'https://aws.amazon.com/ec2/instance-types/g4/' },
+    { name: 'DigitalOcean', what: 'GPU Droplet: NVIDIA RTX 4000 Ada, 8 processors, 32 GB', price: '$0.76 an hour', where: 'the region nearest you that has it',
+      note: 'The simplest pages. A switched-off Droplet still costs: destroy it (keep a snapshot) when you\'re done.', url: 'https://www.digitalocean.com/products/gpu-droplets' },
+    { name: 'TensorDock', what: 'A virtual machine with an RTX A4000 or A5000', price: 'from about $0.10 to $0.20 an hour', where: 'pick a host near you',
+      note: 'The cheapest. Its GeForce cards (like the 4090) need a different screen setup, so pick an RTX A-series card.', url: 'https://tensordock.com/' },
+  ];
   const list = () => (Array.isArray(D.state.cloudpcs) ? D.state.cloudpcs : (D.state.cloudpcs = []));
   const GB = (n) => (n >= 1024 ** 4 ? (n / 1024 ** 4).toFixed(1) + ' TB' : n >= 1024 ** 3 ? Math.round(n / 1024 ** 3) + ' GB' : Math.round(n / 1048576) + ' MB');
   const clean = (u) => { u = String(u || '').trim().replace(/\/+$/, ''); return /^https?:\/\//.test(u) ? u : 'https://' + u; };
@@ -44,7 +59,7 @@
         if (!s) out += '<p class="muted">Asking it how it is…</p>';
         else if (s.ok === false) out += '<p class="cpc-err">' + esc(s.error) + '</p><div class="cpc-acts"><button class="b small" data-nav data-key="cpc:retry:' + i + '">Try again</button></div>';
         else {
-          out += '<div class="cpc-facts"><span><b>' + GB(Math.max(0, st.quota - st.used)) + '</b> free for Dice Cloud</span>' + (s.cpus ? '<span><b>' + s.cpus + '</b> processors</span>' : '') + '<span>Up for <b>' + D.mins(Math.round(s.uptime / 60)) + '</b></span></div>' +
+          out += '<div class="cpc-facts"><span><b>' + GB(Math.max(0, st.quota - st.used)) + '</b> free for Dice Cloud</span>' + (s.cpus ? '<span><b>' + s.cpus + '</b> processors</span>' : '') + (s.gpu ? '<span><b>' + esc(s.gpu) + '</b> for games</span>' : '') + '<span>Up for <b>' + D.mins(Math.round(s.uptime / 60)) + '</b></span></div>' +
             '<span class="cpc-meter" aria-hidden="true"><i style="width:' + (frac * 100).toFixed(1) + '%"></i></span>' +
             '<div class="cpc-acts" data-row>' +
             (s.desktop ? '<button class="b go" data-nav data-key="cpc:desk:' + i + '"' + (i === 0 ? ' data-first' : '') + '>' + D.glyph('desktop', 2) + 'Open its desktop</button>' : '') +
@@ -57,11 +72,14 @@
       });
       out += '<section class="cpc-add"><button class="b' + (pcs.length ? '' : ' go') + '" data-nav data-key="cpc:add"' + (pcs.length ? '' : ' data-first') + '>' + D.glyph('plus', 2) + 'Add your Cloud PC</button></section>';
       out += '<section class="cpc-how"><h2>' + (pcs.length ? 'Another one' : 'Getting one') + '</h2><ol class="dg-steps">' +
-        '<li><b>Rent a computer in the cloud</b> from any cloud company, with <b>Ubuntu 24.04</b>. A small one (2 processors, 4 GB of memory) is plenty for a desktop and files; for games, one with an NVIDIA graphics card, by the hour.</li>' +
-        '<li><b>Let in ports 80 and 443</b> in its firewall settings (for games, Sunshine\'s too: the setup says which).</li>' +
-        '<li><b>Run this one line on it</b> (in its own terminal, or over SSH):<div class="cpc-line"><code>' + esc(LINE) + '</code><button class="b small" data-nav data-key="cpc:copy">' + D.glyph('copy', 2) + 'Copy</button></div>Add <code>--gaming</code> on a computer with a graphics card.</li>' +
-        '<li><b>Add it here</b> with the address and key the setup shows at the end.</li></ol>' +
-        '<p class="muted">The rent is between you and the cloud company. Switch it off in their page when you\'re not using it, and it costs less.</p></section>';
+        '<li><b>Rent a computer in the cloud</b> from any cloud company, with <b>Ubuntu 24.04</b>. A small one (2 processors, 4 GB of memory) is plenty for a desktop and files. For games, one with an NVIDIA graphics card, by the hour (where, below), in the region nearest you.</li>' +
+        '<li><b>Let in ports 80 and 443</b> in its firewall settings. For games, also TCP 47984, 47989 and 48010, and UDP 47998 to 48000.</li>' +
+        '<li><b>Run this one line on it</b> (in its own terminal, or over SSH):<div class="cpc-line"><code>' + esc(LINE) + '</code><button class="b small" data-nav data-key="cpc:copy">' + D.glyph('copy', 2) + 'Copy</button></div>For games, put <code>--gaming</code> on the end. If it says it got NVIDIA\'s driver, restart that computer and run the line again: then it sets up the graphics card, Steam and Sunshine.</li>' +
+        '<li><b>Add it here</b> with the address and key the setup shows at the end. For games, then pick <b>Play its games</b>: DiceGaming pairs with it by itself.</li></ol>' +
+        '<p class="muted">The rent is between you and the cloud company. Switch it off in their page when you\'re not using it, and it costs less.</p></section>' +
+        '<section class="cpc-how"><h2>Where to rent one for games</h2><p class="muted cpc-sub">A graphics card that can stream: NVIDIA\'s T4, L4, A10G, or an RTX card. Not the A100, H100 or H200, which have no video encoder. Prices are by the hour while it\'s on, as of December 2026.</p><div class="cpc-rent">' +
+        RENT.map((r, i) => '<div class="cpc-co glass"><b>' + esc(r.name) + '</b><span>' + esc(r.what) + '</span><span class="cpc-price">' + esc(r.price) + '</span><small>Near you: ' + esc(r.where) + '. ' + esc(r.note) + '</small>' +
+          '<button class="b small" data-nav data-key="cpc:rent:' + i + '">' + D.glyph('link', 2) + 'Their page</button></div>').join('') + '</div></section>';
       inner.innerHTML = out;
       const ico = inner.querySelector('.cpc-ico'); if (ico) ico.appendChild(D.G.appIconEl('cloudpc', 56));
       wire();
@@ -72,6 +90,7 @@
       const on = (sel, f) => inner.querySelectorAll(sel).forEach((b) => { b.onclick = () => f(+b.dataset.key.split(':')[2], b); });
       on('[data-key="cpc:add"]', add);
       on('[data-key="cpc:copy"]', (n, b) => D.copy(LINE, b));
+      on('[data-key^="cpc:rent:"]', (i) => { const r = RENT[i]; if (D.browse) D.browse(r.url); else window.open(r.url, '_blank', 'noopener'); });
       on('[data-key^="cpc:retry:"]', (i) => { delete info[list()[i].url]; paint(); look(list()[i]); });
       on('[data-key^="cpc:desk:"]', (i) => desk(list()[i]));
       on('[data-key^="cpc:store:"]', (i) => keepHere(list()[i]));
