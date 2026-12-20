@@ -1,5 +1,8 @@
 {
   "name": "dice-workstation",
-  "version": "2.14.0",
-  "description": "Your Dice, on any Mac: a gateway to your Dice PC, Dice Cloud and your Cloud PC, that leaves nothing behind. No admin password, and the computer's own rules stand."
+  "version": "2.15.0",
+  "description": "Your Dice, on any computer (a Mac, Windows or Linux): a gateway to your Dice PC, Dice Cloud and your Cloud PC, that leaves nothing behind. No admin password, and the computer's own rules stand.",
+  "scripts": {
+    "test": "node test.js"
+  }
 }

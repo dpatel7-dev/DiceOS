@@ -146,7 +146,7 @@ main() {
   case "$OS" in
     Darwin) OS=darwin ;;
     Linux) OS=linux ;;
-    MINGW* | MSYS* | CYGWIN*) fail "Dice Workstation is for Macs and Linux for now. On Windows, use DiceWeb in the browser: $SITE/dice" ;;
+    MINGW* | MSYS* | CYGWIN*) fail "on Windows, install Dice Workstation from PowerShell:  irm $SITE/workstation/install.ps1 | iex" ;;
     *) fail "sorry, $OS isn't supported yet." ;;
   esac
   [ "$(id -u)" != 0 ] || fail "please run this as yourself, not with sudo: Dice Workstation lives in your own home folder."

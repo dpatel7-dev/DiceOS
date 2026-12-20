@@ -22,7 +22,6 @@ import hashlib
 import json
 import mimetypes
 import os
-import pwd
 import re
 import secrets
 import shutil
@@ -39,6 +38,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# Dice Workstation runs on Windows too, where there's no pwd, no getuid and no pty: dicewin.py stands in
+# for them (as you, the one person it runs as). Everything else is the same Prism.
+WINDOWS = os.name == 'nt'
+if WINDOWS:
+    import dicewin
+    pwd = dicewin.pwd
+    if not hasattr(os, 'getuid'):
+        os.getuid = lambda: dicewin.UID  # (never 0: on Windows Prism is never an administrator's)
+else:
+    import pwd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -84,7 +94,7 @@ def run(cmd, user=None, timeout=15, env=None, input_text=None):
     """Run a command; return (code, output). Never raises for a missing program."""
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env, input=input_text,
-                           preexec_fn=demote(user) if user else None)
+                           preexec_fn=demote(user) if user and not WINDOWS else None)
         return p.returncode, (p.stdout + p.stderr).strip()
     except FileNotFoundError:
         return 127, cmd[0] + ' is not installed'
@@ -211,7 +221,7 @@ def ws_forget():
 
 def dicelink_bin():
     for p in (shutil.which('dicelink'), os.path.expanduser('~/.local/bin/dicelink'), os.path.expanduser('~/bin/dicelink'),
-              '/opt/homebrew/bin/dicelink', '/usr/local/bin/dicelink'):
+              '/opt/homebrew/bin/dicelink', '/usr/local/bin/dicelink', os.path.expanduser('~/.dicelink/bin/dicelink.cmd')):
         if p and os.path.isfile(p) and os.access(p, os.X_OK):
             return p
     return None
@@ -331,6 +341,8 @@ def ha_call(settings_path, b):
 
 def model():
     """What the computer is: the Pi's own name for itself, or a PC's maker and model."""
+    if WINDOWS:
+        return 'Windows PC'
     if sys.platform == 'darwin':
         code, out = run(['sysctl', '-n', 'hw.model'], timeout=4)
         return 'Mac' + (' (%s)' % out.strip() if code == 0 and out.strip() else '')
@@ -2295,6 +2307,10 @@ class System:
         return out
 
     def uptime(self):
+        if WINDOWS:
+            import ctypes
+            ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
+            return int(ctypes.windll.kernel32.GetTickCount64() // 1000)
         try:
             return int(float(read('/proc/uptime', '0').split()[0]))
         except (ValueError, IndexError):
@@ -2315,6 +2331,8 @@ class System:
         return round(int(t) / 1000, 1) if t.isdigit() else None
 
     def mem(self):
+        if WINDOWS:
+            return dicewin.memory()
         if sys.platform == 'darwin':
             code, out = run(['sysctl', '-n', 'hw.memsize'], timeout=4)
             _, vm = run(['vm_stat'], timeout=4)
@@ -2342,10 +2360,12 @@ class System:
     def load(self):
         try:
             return os.getloadavg()[0]
-        except OSError:
+        except (OSError, AttributeError):  # (Windows has no load average)
             return None
 
     def battery(self):
+        if WINDOWS:
+            return dicewin.battery()
         if sys.platform == 'darwin':
             code, out = run(['pmset', '-g', 'batt'], timeout=4)
             m = re.search(r'(\d+)%;\s*(\w+)', out or '')
@@ -2568,6 +2588,12 @@ class System:
         opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
         if not re.match(r'^https?://', str(url or '')):
             return {'ok': False, 'error': 'Only web addresses (http or https) open.'}
+        if WINDOWS:
+            try:
+                dicewin.open_url(url)
+            except OSError as e:
+                return {'ok': False, 'error': 'Windows couldn\'t open that: %s' % e}
+            return {'ok': True, 'outside': True}
         if not has(opener):
             return {'ok': False, 'error': 'This computer has no way to open web addresses here.'}
         subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -3410,20 +3436,32 @@ class Files:
         self.user = user
         self.home = os.path.realpath(pwd.getpwnam(user).pw_dir) if user != 'root' or os.getuid() == 0 else os.path.expanduser('~')
         self.roots = [self.home, '/media', '/mnt', '/Volumes']
+        if WINDOWS:  # (paths with /, like everywhere else in Dice; USB sticks are drives of their own)
+            self.home = dicewin.fwd(self.home)
+            self.roots = [self.home] + dicewin.drive_roots()
 
     def resolve(self, path):
         path = (path or '~').strip()
-        if path == '~' or path.startswith('~/'):
+        if path == '~' or path.startswith('~/') or (WINDOWS and path.startswith('~\\')):
             path = self.home + path[1:]
         if not os.path.isabs(path):
             path = os.path.join(self.home, path)
         real = os.path.realpath(path)
+        if WINDOWS:
+            real = dicewin.fwd(real)
+            for r in self.roots:
+                if dicewin.under(real, r):
+                    return real
+            raise PermissionError('Dice can only open things in your home folder and on USB drives.')
         for r in self.roots:
             if real == r or real.startswith(r.rstrip('/') + '/'):
                 return real
         raise PermissionError('DiceOS can only open things in your home folder and on plugged-in drives.')
 
     def show(self, real):
+        if WINDOWS:
+            real = dicewin.fwd(real)
+            return '~' + real[len(self.home):] if dicewin.under(real, self.home) else real
         return '~' + real[len(self.home):] if real == self.home or real.startswith(self.home + '/') else real
 
     def chown(self, path):
@@ -3443,12 +3481,14 @@ class Files:
                     continue
                 try:
                     st = e.stat()
+                    if WINDOWS and getattr(st, 'st_file_attributes', 0) & 0x6:  # hidden or system (NTUSER.DAT, desktop.ini…)
+                        continue
                     items.append({'name': e.name, 'dir': e.is_dir(), 'size': st.st_size, 'mtime': int(st.st_mtime)})
                 except OSError:
                     continue
         items.sort(key=lambda x: (not x['dir'], x['name'].lower()))
-        drives = []
-        for base in ('/media', '/mnt'):
+        drives = dicewin.drives() if WINDOWS else []
+        for base in () if WINDOWS else ('/media', '/mnt'):
             if os.path.isdir(base):
                 for root, dirs, _ in os.walk(base):
                     for d in dirs:
@@ -3517,7 +3557,7 @@ class Files:
 
     def rename(self, path, to):
         src = self.resolve(path)
-        if '/' in to or not to.strip() or to in ('.', '..'):
+        if '/' in to or not to.strip() or to in ('.', '..') or (WINDOWS and re.search(r'[\\\\:*?"<>|]', to)):
             raise ValueError('That name won\'t work.')
         dst = os.path.join(os.path.dirname(src), to.strip())
         self.resolve(dst)
@@ -3532,6 +3572,9 @@ class Files:
         base = os.path.join(self.home, '.local', 'share', 'Trash')
         for d in ('files', 'info'):
             os.makedirs(os.path.join(base, d), exist_ok=True)
+        if WINDOWS:
+            base = dicewin.fwd(base)
+            return base + '/files', base + '/info'
         return os.path.join(base, 'files'), os.path.join(base, 'info')
 
     @staticmethod
@@ -4390,7 +4433,7 @@ class Handler(BaseHTTPRequestHandler):
             if not secrets.compare_digest(jar.get('dicews', ''), WS_KEY):
                 page = ('<!doctype html><meta charset="utf-8"><title>Dice Workstation</title><body style="margin:0;display:grid;place-items:center;min-height:100vh;'
                         'background:#f1f0ec;color:#111113;font:500 17px/1.5 system-ui,sans-serif;text-align:center"><div><b style="font-size:24px">Open Dice from your own account</b>'
-                        '<br>Type <code>dice</code> in Terminal (or open Dice from Applications). This one belongs to someone else, or its link is old.</div>')
+                        '<br>Type <code>dice</code> in %s (or open Dice from %s). This one belongs to someone else, or its link is old.</div>' % (('a terminal', 'the Start menu') if WINDOWS else ('Terminal', 'Applications')))
                 return self.send(403, page, 'text/html; charset=utf-8')
         return self.static(path, q.get('lens') == '1' or q.get('serene') == '1')
 
@@ -4807,7 +4850,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
         self.close_connection = True
         try:
-            pty_session(self.connection, desktop_user(), int(q.get('cols', 80)), int(q.get('rows', 24)))
+            if WINDOWS:
+                dicewin.terminal(self.connection, int(q.get('cols', 80)), int(q.get('rows', 24)), ws_frame, ws_read)
+            else:
+                pty_session(self.connection, desktop_user(), int(q.get('cols', 80)), int(q.get('rows', 24)))
         except Exception as e:  # noqa: BLE001 - tell the Terminal what went wrong
             try:
                 self.connection.sendall(ws_frame(('\r\nThe Terminal couldn\'t start: %s\r\n' % e).encode()))

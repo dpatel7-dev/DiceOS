@@ -2,7 +2,8 @@
 """Dice Workstation's icon (Dice.icns), for its Dice.app: Cubby, the die with feet, on a paper-white tile.
 Made on the Mac when Dice is installed, with nothing but Python's own modules.
 
-    python3 make_icon.py Dice.icns        (or a .png name, for a single 512 x 512 picture)
+    python3 make_icon.py Dice.icns        (or a .png name, for a single 512 x 512 picture,
+                                           or a .ico name, for Windows' Start menu)
 """
 import struct
 import sys
@@ -100,10 +101,21 @@ def icns(sizes=((b'ic07', 128), (b'ic08', 256), (b'ic09', 512))):
     return b'icns' + struct.pack('>I', len(body) + 8) + body
 
 
+def ico(sizes=(16, 32, 48, 256)):
+    """Windows' icon file: a picture for each size, each a PNG (Windows Vista and newer read those)."""
+    pics = [png(picture(n)) for n in sizes]
+    head = struct.pack('<HHH', 0, 1, len(pics))
+    at = 6 + 16 * len(pics)
+    for n, data in zip(sizes, pics):
+        head += struct.pack('<BBBBHHII', n % 256, n % 256, 0, 0, 1, 32, len(data), at)
+        at += len(data)
+    return head + b''.join(pics)
+
+
 def main(argv):
     out = argv[1] if len(argv) > 1 else 'Dice.icns'
     with open(out, 'wb') as f:
-        f.write(png(picture(512)) if out.endswith('.png') else icns())
+        f.write(png(picture(512)) if out.endswith('.png') else ico() if out.endswith('.ico') else icns())
     print(out)
 
 

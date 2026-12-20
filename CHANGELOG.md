@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.15.0
+
+- **Dice Workstation on Windows.** In PowerShell: `irm https://djp7.pythonanywhere.com/workstation/install.ps1 | iex` (or pick **dice workstation** in pca), then type `dice` or open **Dice** from the Start menu. The same as on a Mac: no administrator, everything in `%USERPROFILE%\.dice-workstation` (with a private Python from python-build-standalone if the PC has none that works), and Chrome, Edge or Brave as its window.
+- **Prism runs on Windows** (Workstation mode only), with `daemon/dicewin.py` standing in for what Windows does its own way: you as the one person it runs as, Files with your home folder and USB drives (paths with `/`, hidden and system files left out), memory, battery and uptime from Windows itself, links in the PC's own browser, and **the Terminal in Windows' own pseudo console** (ConPTY): PowerShell (7 if it's there), with its colours, resizing as the window does.
+- `workstation/dice.py`: the `dice` command on Windows (open, stop, restart, status, update, uninstall). Its helper runs in a console nobody sees, so nothing it starts opens a window.
+- Dice Workstation's tests (`npm test` in `workstation/`) start Prism for real and use it as the desktop does: only its owner gets in, then status, Files and a real shell in the Terminal. They run on Windows too.
+- Cubby as a Windows icon: `make_icon.py Dice.ico`.
+
 ## 2.14.0
 
 - **Dice Workstation: your Dice, on any Mac.** It opens with the Gateway (DiceWeb 2.14.0): your Dice PC at home, Dice Cloud, your Cloud PC, Dice Drop, what's due and your web apps, in one place.

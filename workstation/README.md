@@ -1,10 +1,10 @@
 # Dice Workstation
 
-**Your Dice, on any Mac.** Sit down at a Mac that isn't yours (a school's, a library's, a friend's), type
+**Your Dice, on any computer.** Sit down at a Mac or a Windows PC that isn't yours (a school's, a library's, a friend's), type
 `dice`, bring your Dice with your Dice Cloud code, and everything of yours is one screen away. When you go,
 it leaves nothing behind.
 
-It's the DiceOS desktop as an app, so the Mac keeps its own system, with its settings and its rules, and
+It's the DiceOS desktop as an app, so the computer keeps its own system, with its settings and its rules, and
 Dice works inside them. (It runs on Linux too.)
 
 ## What it's for
@@ -37,6 +37,22 @@ No sudo and no administrator password: everything goes in `~/.dice-workstation`,
 no Python 3.9+ that works (a Mac without Apple's Command Line Tools), Dice gets a private copy
 (python-build-standalone) in `~/.dice-workstation/python`. If the Mac doesn't allow that to run, the
 installer says so and stops: it never gets around what whoever looks after the computer has set.
+
+### On Windows
+
+Press the Windows key, type *PowerShell*, press Enter, then paste this and press Enter:
+
+```powershell
+irm https://djp7.pythonanywhere.com/workstation/install.ps1 | iex
+```
+
+(Or with pca, pick **dice workstation**.) Then type `dice`, or open **Dice** from the Start menu.
+
+No administrator: everything goes in `%USERPROFILE%\.dice-workstation`, with the `dice` command in its `bin`
+folder (added to your PATH). If the PC has no Python 3.9+ that works, Dice gets a private copy there too. If
+the PC doesn't allow that to run, the installer says so and stops. Dice opens in Chrome, Edge or Brave as an
+app window (every Windows 10 and 11 has Edge). Files are your user folder and USB drives; the Terminal is
+PowerShell, in Windows' own console (Windows 10 version 1809 or newer).
 
 ## What it does, and doesn't
 
